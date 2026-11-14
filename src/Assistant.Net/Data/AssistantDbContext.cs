@@ -35,9 +35,20 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
         modelBuilder.Entity<UserEntity>(entity => { entity.Property(e => e.Id); });
         modelBuilder.Entity<GuildEntity>(entity => { entity.Property(e => e.Id); });
 
-        modelBuilder.Entity<TrackEntity>(entity => { entity.HasIndex(e => e.Uri).IsUnique(); });
+        modelBuilder.Entity<TrackEntity>(entity =>
+        {
+            entity.HasIndex(e => e.Uri).IsUnique();
+            entity.HasIndex(e => e.Title)
+                .HasMethod("gin")
+                .HasOperators("gin_trgm_ops");
+        });
 
         modelBuilder.Entity<GuildMusicSettingsEntity>(entity => { entity.Property(e => e.GuildId); });
+
+        modelBuilder.Entity<LogSettingsEntity>(entity =>
+        {
+            entity.HasIndex(e => new { e.GuildId, e.LogType }).IsUnique();
+        });
 
         modelBuilder.Entity<PlayHistoryEntity>(entity =>
         {
@@ -85,6 +96,8 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
             entity.Property(e => e.GuildId);
             entity.Property(e => e.UserId);
 
+            entity.HasIndex(e => new { e.GuildId, e.GameType, e.Elo });
+
             entity.HasOne(e => e.User)
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
@@ -127,6 +140,8 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
             entity.Property(e => e.OriginalMessageId);
             entity.Property(e => e.AuthorId);
             entity.Property(e => e.StarboardMessageId);
+
+            entity.HasIndex(e => new { e.GuildId, e.OriginalMessageId }).IsUnique();
 
             entity.HasOne(e => e.Author)
                 .WithMany()

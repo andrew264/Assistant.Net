@@ -19,13 +19,12 @@ public class PlaylistNameAutocompleteProvider : AutocompleteHandler
         var playlistService = services.GetRequiredService<PlaylistService>();
         var currentInput = autocompleteInteraction.Data.Current.Value as string ?? "";
 
-        var playlists = await playlistService.GetUserPlaylistsAsync(context.User.Id, context.Guild.Id)
+        var playlistNames = await playlistService
+            .SearchUserPlaylistNamesAsync(context.User.Id, context.Guild.Id, currentInput)
             .ConfigureAwait(false);
 
-        var choices = playlists
-            .Where(p => p.Name.Contains(currentInput, StringComparison.OrdinalIgnoreCase))
-            .Select(p => new AutocompleteResult(p.Name.Truncate(100), p.Name))
-            .Take(25);
+        var choices = playlistNames
+            .Select(name => new AutocompleteResult(name.Truncate(100), name));
 
         return AutocompletionResult.FromSuccess(choices);
     }

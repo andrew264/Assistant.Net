@@ -18,10 +18,12 @@ public class PlaylistRepository(AssistantDbContext context) : IPlaylistRepositor
             .ConfigureAwait(false);
     }
 
-    public async Task<PlaylistEntity?> GetAsync(ulong userId, ulong guildId, string name)
+    public async Task<PlaylistEntity?> GetAsync(ulong userId, ulong guildId, string name, bool asNoTracking = true)
     {
-        return await context.Playlists
-            .AsNoTracking()
+        var query = context.Playlists.AsQueryable();
+        if (asNoTracking) query = query.AsNoTracking();
+
+        return await query
             .Include(p => p.Items)
             .ThenInclude(i => i.Track)
             .AsSplitQuery()
@@ -29,10 +31,13 @@ public class PlaylistRepository(AssistantDbContext context) : IPlaylistRepositor
             .ConfigureAwait(false);
     }
 
-    public async Task<PlaylistEntity?> GetByIdAsync(ulong userId, ulong guildId, long playlistId)
+    public async Task<PlaylistEntity?> GetByIdAsync(ulong userId, ulong guildId, long playlistId,
+        bool asNoTracking = true)
     {
-        return await context.Playlists
-            .AsNoTracking()
+        var query = context.Playlists.AsQueryable();
+        if (asNoTracking) query = query.AsNoTracking();
+
+        return await query
             .Include(p => p.Items)
             .ThenInclude(i => i.Track)
             .AsSplitQuery()
@@ -52,6 +57,23 @@ public class PlaylistRepository(AssistantDbContext context) : IPlaylistRepositor
             .ConfigureAwait(false);
     }
 
+    public async Task<List<string>> SearchNamesAsync(ulong userId, ulong guildId, string searchTerm, int limit)
+    {
+        var query = context.Playlists
+            .AsNoTracking()
+            .Where(p => p.UserId == userId && p.GuildId == guildId);
+
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+            query = query.Where(p => EF.Functions.ILike(p.Name, $"%{searchTerm}%"));
+
+        return await query
+            .OrderBy(p => p.Name)
+            .Select(p => p.Name)
+            .Take(limit)
+            .ToListAsync()
+            .ConfigureAwait(false);
+    }
+
     public void Add(PlaylistEntity playlist)
     {
         context.Playlists.Add(playlist);
@@ -65,6 +87,17 @@ public class PlaylistRepository(AssistantDbContext context) : IPlaylistRepositor
     public async Task<TrackEntity?> GetTrackByUriAsync(string trackUri)
     {
         return await context.Tracks.FirstOrDefaultAsync(t => t.Uri == trackUri).ConfigureAwait(false);
+    }
+
+    public async Task<Dictionary<string, TrackEntity>> GetTracksByUrisAsync(IEnumerable<string> trackUris)
+    {
+        var distinctUris = trackUris.Distinct().ToList();
+        if (distinctUris.Count == 0) return [];
+
+        return await context.Tracks
+            .Where(t => distinctUris.Contains(t.Uri))
+            .ToDictionaryAsync(t => t.Uri)
+            .ConfigureAwait(false);
     }
 
     public void AddTrack(TrackEntity track)

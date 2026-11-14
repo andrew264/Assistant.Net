@@ -77,7 +77,7 @@ public class PlaylistService(
     {
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
-        var playlist = await uow.Playlists.GetAsync(userId, guildId, name).ConfigureAwait(false);
+        var playlist = await uow.Playlists.GetAsync(userId, guildId, name, false).ConfigureAwait(false);
 
         if (playlist == null)
         {
@@ -99,7 +99,7 @@ public class PlaylistService(
     {
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
-        var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName).ConfigureAwait(false);
+        var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName, false).ConfigureAwait(false);
 
         if (playlist == null) return new PlaylistOperationResult(false, "Playlist not found.");
 
@@ -108,21 +108,22 @@ public class PlaylistService(
 
         if (spaceAvailable <= 0) return new PlaylistOperationResult(false, "Playlist is already full.");
 
-        var actualTracksToAdd = tracksToAdd.Take(spaceAvailable).ToList();
+        var actualTracksToAdd = tracksToAdd.Where(t => t.Uri is not null).Take(spaceAvailable).ToList();
         if (actualTracksToAdd.Count == 0)
             return new PlaylistOperationResult(false,
                 "No songs provided or playlist capacity would be exceeded (even with one song).");
+
+        var urisToFetch = actualTracksToAdd.Select(t => t.Uri!.ToString());
+        var existingTracksByUri = await uow.Playlists.GetTracksByUrisAsync(urisToFetch).ConfigureAwait(false);
 
         var addedCount = 0;
         var currentPosition = initialSongCount;
 
         foreach (var trackModel in actualTracksToAdd)
         {
-            if (trackModel.Uri is null) continue;
-            var trackUri = trackModel.Uri.ToString();
+            var trackUri = trackModel.Uri!.ToString();
 
-            var track = await uow.Playlists.GetTrackByUriAsync(trackUri).ConfigureAwait(false);
-            if (track == null)
+            if (!existingTracksByUri.TryGetValue(trackUri, out var track))
             {
                 track = new TrackEntity
                 {
@@ -134,6 +135,7 @@ public class PlaylistService(
                     Source = trackModel.SourceName ?? "other"
                 };
                 uow.Playlists.AddTrack(track);
+                existingTracksByUri[trackUri] = track;
             }
 
             var item = new PlaylistItemEntity
@@ -175,7 +177,7 @@ public class PlaylistService(
 
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
-        var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName).ConfigureAwait(false);
+        var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName, false).ConfigureAwait(false);
 
         if (playlist == null) return (false, "Playlist not found.", null);
 
@@ -212,6 +214,13 @@ public class PlaylistService(
         return await uow.Playlists.GetAllAsync(userId, guildId).ConfigureAwait(false);
     }
 
+    public async Task<List<string>> SearchUserPlaylistNamesAsync(ulong userId, ulong guildId, string searchTerm,
+        int limit = 25)
+    {
+        await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+        return await uow.Playlists.SearchNamesAsync(userId, guildId, searchTerm, limit).ConfigureAwait(false);
+    }
+
     public async Task<PlaylistOperationResult> RenamePlaylistAsync(ulong userId, ulong guildId, string oldName,
         string newName)
     {
@@ -226,7 +235,7 @@ public class PlaylistService(
         if (await uow.Playlists.ExistsAsync(userId, guildId, newName).ConfigureAwait(false))
             return new PlaylistOperationResult(false, $"You already have a playlist named '{newName}'.");
 
-        var playlist = await uow.Playlists.GetAsync(userId, guildId, oldName).ConfigureAwait(false);
+        var playlist = await uow.Playlists.GetAsync(userId, guildId, oldName, false).ConfigureAwait(false);
 
         if (playlist == null)
             return new PlaylistOperationResult(false, $"Could not find a playlist named '{oldName}'.");
@@ -253,7 +262,7 @@ public class PlaylistService(
     {
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
-        var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName).ConfigureAwait(false);
+        var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName, false).ConfigureAwait(false);
 
         if (playlist == null) return new PlaylistOperationResult(false, "Playlist not found.");
         if (playlist.Items.Count == 0)

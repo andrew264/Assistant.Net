@@ -10,6 +10,7 @@ public class LoggingConfigRepository(AssistantDbContext context) : ILoggingConfi
     public async Task<LogSettingsEntity?> GetAsync(ulong guildId, LogType logType)
     {
         return await context.LogSettings
+            .AsNoTracking()
             .FirstOrDefaultAsync(l => l.GuildId == guildId && l.LogType == logType)
             .ConfigureAwait(false);
     }

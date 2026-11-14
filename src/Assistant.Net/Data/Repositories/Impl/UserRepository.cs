@@ -9,7 +9,8 @@ public class UserRepository(AssistantDbContext context) : IUserRepository
     public async Task EnsureExistsAsync(ulong userId)
     {
         await context.Database.ExecuteSqlInterpolatedAsync(
-            $"INSERT INTO \"Users\" (\"Id\") VALUES ({userId}) ON CONFLICT (\"Id\") DO NOTHING");
+                $"INSERT INTO \"Users\" (\"Id\") VALUES ({userId}) ON CONFLICT (\"Id\") DO NOTHING")
+            .ConfigureAwait(false);
     }
 
     public async Task EnsureUsersExistAsync(IEnumerable<ulong> userIds)
@@ -28,26 +29,27 @@ public class UserRepository(AssistantDbContext context) : IUserRepository
     }
 
     public async Task<UserEntity?> GetAsync(ulong userId) =>
-        await context.Users.FindAsync(userId).ConfigureAwait(false);
+        await context.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == userId)
+            .ConfigureAwait(false);
 
     public async Task UpdateIntroductionAsync(ulong userId, string introduction)
     {
-        var affected = await context.Users
-            .Where(u => u.Id == userId)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.About, introduction))
-            .ConfigureAwait(false);
-
-        if (affected == 0) context.Users.Add(new UserEntity { Id = userId, About = introduction });
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             INSERT INTO "Users" ("Id", "About") VALUES ({userId}, {introduction})
+             ON CONFLICT ("Id") DO UPDATE SET "About" = EXCLUDED."About"
+             """).ConfigureAwait(false);
     }
 
     public async Task UpdateLastSeenAsync(ulong userId)
     {
         var now = DateTime.UtcNow;
-        var affected = await context.Users
-            .Where(u => u.Id == userId)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.LastSeen, now))
-            .ConfigureAwait(false);
-
-        if (affected == 0) context.Users.Add(new UserEntity { Id = userId, LastSeen = now });
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             INSERT INTO "Users" ("Id", "LastSeen") VALUES ({userId}, {now})
+             ON CONFLICT ("Id") DO UPDATE SET "LastSeen" = EXCLUDED."LastSeen"
+             """).ConfigureAwait(false);
     }
 }

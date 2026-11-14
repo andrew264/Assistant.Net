@@ -17,7 +17,7 @@ namespace Assistant.Net.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
@@ -89,6 +89,8 @@ namespace Assistant.Net.Migrations
 
                     b.HasIndex("UserId");
 
+                    b.HasIndex("GuildId", "GameType", "Elo");
+
                     b.ToTable("GameStats");
                 });
 
@@ -150,7 +152,8 @@ namespace Assistant.Net.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GuildId");
+                    b.HasIndex("GuildId", "LogType")
+                        .IsUnique();
 
                     b.ToTable("log_settings");
                 });
@@ -401,7 +404,8 @@ namespace Assistant.Net.Migrations
 
                     b.HasIndex("AuthorId");
 
-                    b.HasIndex("GuildId");
+                    b.HasIndex("GuildId", "OriginalMessageId")
+                        .IsUnique();
 
                     b.ToTable("StarredMessages");
                 });
@@ -441,6 +445,11 @@ namespace Assistant.Net.Migrations
                         .HasColumnType("character varying(2048)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Title");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Title"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Title"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("Uri")
                         .IsUnique();

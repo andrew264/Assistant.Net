@@ -181,7 +181,7 @@ using (var scope = app.Services.CreateScope())
     var dbContext = provider.GetRequiredService<AssistantDbContext>();
     try
     {
-        await dbContext.Database.EnsureCreatedAsync();
+        await dbContext.Database.MigrateAsync();
     }
     catch (Exception ex)
     {

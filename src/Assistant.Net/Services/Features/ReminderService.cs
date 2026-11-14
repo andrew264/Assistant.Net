@@ -28,12 +28,12 @@ public class ReminderService(
         logger.LogInformation("Initializing ReminderService: Loading active reminders...");
 
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var reminders = await uow.Reminders.GetActiveRemindersBeforeAsync(DateTime.MaxValue).ConfigureAwait(false);
+        var reminders = await uow.Reminders.GetActiveReminderScheduleAsync().ConfigureAwait(false);
 
         lock (_lock)
         {
-            foreach (var r in reminders.Where(r => r.TriggerTime > DateTime.UtcNow))
-                _queue.Enqueue(r.Id, r.TriggerTime);
+            foreach (var (id, triggerTime) in reminders)
+                _queue.Enqueue(id, triggerTime);
             _isInitialized = true;
         }
 
@@ -235,18 +235,36 @@ public class ReminderService(
     {
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
-        if (!await uow.Reminders.ExistsAsync(reminderId).ConfigureAwait(false)) return (false, false, null);
-
-        var rowsAffected = await uow.Reminders.ExecuteUpdateAsync(userId, reminderId, newMessage, newTriggerTime,
-            newRecurrence, newTitle, newChannelId, newTargetUserId, isActive).ConfigureAwait(false);
-
-        if (rowsAffected == 0) return (false, true, null);
-
         var reminder = await uow.Reminders.GetByIdAsync(reminderId).ConfigureAwait(false);
+        if (reminder == null) return (false, false, null);
+
+        if (reminder.CreatorId != userId && reminder.TargetUserId != userId)
+            return (false, true, null);
 
         try
         {
-            if (reminder == null || (!newTriggerTime.HasValue && isActive != true)) return (true, true, reminder);
+            if (newTargetUserId.HasValue && newTargetUserId.Value != reminder.TargetUserId)
+            {
+                await uow.Users.EnsureExistsAsync(newTargetUserId.Value).ConfigureAwait(false);
+                reminder.TargetUserId = newTargetUserId.Value;
+            }
+
+            if (newMessage != null) reminder.Message = newMessage;
+            if (newTitle != null) reminder.Title = newTitle;
+            if (newRecurrence != null) reminder.Recurrence = newRecurrence;
+            if (isActive.HasValue) reminder.IsActive = isActive.Value;
+            if (newChannelId.HasValue) reminder.ChannelId = newChannelId.Value;
+
+            if (newTriggerTime.HasValue)
+            {
+                reminder.TriggerTime = newTriggerTime.Value.ToUniversalTime();
+                reminder.LastTriggered = null;
+            }
+
+            await uow.SaveChangesAsync().ConfigureAwait(false);
+
+            if (!newTriggerTime.HasValue && isActive != true) return (true, true, reminder);
+
             lock (_lock)
             {
                 _queue.Enqueue(reminder.Id, reminder.TriggerTime);

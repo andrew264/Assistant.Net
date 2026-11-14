@@ -11,16 +11,7 @@ public class UserService(IUnitOfWorkFactory uowFactory, ILogger<UserService> log
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
         try
         {
-            var user = await uow.Users.GetAsync(userId).ConfigureAwait(false);
-
-            if (user?.About == introduction)
-            {
-                logger.LogInformation("Introduction for User {UserId} submitted, but no changes detected.", userId);
-                return;
-            }
-
             await uow.Users.UpdateIntroductionAsync(userId, introduction).ConfigureAwait(false);
-            await uow.SaveChangesAsync().ConfigureAwait(false);
             logger.LogInformation("Successfully updated introduction for User {UserId}.", userId);
         }
         catch (Exception ex)
@@ -36,7 +27,6 @@ public class UserService(IUnitOfWorkFactory uowFactory, ILogger<UserService> log
         try
         {
             await uow.Users.UpdateLastSeenAsync(userId).ConfigureAwait(false);
-            await uow.SaveChangesAsync().ConfigureAwait(false);
             logger.LogDebug("Updated LastSeen for User {UserId}.", userId);
         }
         catch (Exception ex)

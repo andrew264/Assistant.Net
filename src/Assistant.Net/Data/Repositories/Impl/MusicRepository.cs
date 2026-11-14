@@ -34,7 +34,6 @@ public class MusicRepository(AssistantDbContext context) : IMusicRepository
     {
         var query = context.PlayHistories
             .AsNoTracking()
-            .Include(ph => ph.Track)
             .Where(ph => ph.GuildId == guildId);
 
         if (requesterId.HasValue)
@@ -48,7 +47,7 @@ public class MusicRepository(AssistantDbContext context) : IMusicRepository
             .Select(g => new { TrackId = g.Key, Count = g.Count() })
             .OrderByDescending(x => x.Count)
             .Take(limit)
-            .Join(context.Tracks,
+            .Join(context.Tracks.AsNoTracking(),
                 g => g.TrackId,
                 t => t.Id,
                 (g, t) => new { Track = t, g.Count })
@@ -74,7 +73,8 @@ public class MusicRepository(AssistantDbContext context) : IMusicRepository
             .AsNoTracking()
             .Where(t => EF.Functions.TrigramsSimilarity(t.Title, searchTerm) > similarityCutoff ||
                         EF.Functions.ILike(t.Title, $"%{searchTerm}%"))
-            .OrderByDescending(t => t.Title)
+            .OrderByDescending(t => EF.Functions.TrigramsSimilarity(t.Title, searchTerm))
+            .ThenBy(t => t.Title)
             .Take(limit)
             .ToListAsync()
             .ConfigureAwait(false);
