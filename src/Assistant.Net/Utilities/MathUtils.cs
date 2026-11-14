@@ -188,29 +188,29 @@ public static class MathUtils
                 var start = i;
                 var dot = c == '.' ? 1 : 0;
                 var exp = false;
-                while (i + 1 < span.Length)
+
+                numberLoop: while (i + 1 < span.Length)
                 {
                     var n = span[i + 1];
-                    if (char.IsDigit(n))
+                    switch (n)
                     {
-                        i++;
-                    }
-                    else if (n == '.' && !exp)
-                    {
-                        dot++;
-                        if (dot > 1) throw new ArgumentException();
-                        i++;
-                    }
-                    else if (!exp && n is 'e' or 'E' && i + 2 < span.Length && (char.IsDigit(span[i + 2]) ||
-                                 (span[i + 2] is '+' or '-' && i + 3 < span.Length && char.IsDigit(span[i + 3]))))
-                    {
-                        exp = true;
-                        i++;
-                        if (span[i + 1] is '+' or '-') i++;
-                    }
-                    else
-                    {
-                        break;
+                        case >= '0' and <= '9':
+                            i++;
+                            break;
+                        case '.' when !exp:
+                            if (++dot > 1) throw new ArgumentException();
+                            i++;
+                            break;
+                        case 'e' or 'E' when !exp && i + 2 < span.Length && (char.IsDigit(span[i + 2]) ||
+                                                                             (span[i + 2] is '+' or '-' &&
+                                                                              i + 3 < span.Length &&
+                                                                              char.IsDigit(span[i + 3]))):
+                            exp = true;
+                            i++;
+                            if (span[i + 1] is '+' or '-') i++;
+                            break;
+                        default:
+                            break numberLoop;
                     }
                 }
 

@@ -23,9 +23,9 @@ public class GameInteractionModule(
         IUser? opponent = null)
     {
         var player1 = Context.User;
-        var player2 = opponent ?? client.CurrentUser;
+        var player2 = opponent;
 
-        if (Context.Guild != null && !player2.IsBot)
+        if (Context.Guild != null && player2 is { IsBot: false })
         {
             var guildUser = Context.Guild.GetUser(player2.Id);
             if (guildUser == null)
@@ -42,13 +42,14 @@ public class GameInteractionModule(
         var responseMessage = await GetOriginalResponseAsync().ConfigureAwait(false);
         var actualMessageId = responseMessage.Id;
 
-        var creationResult = gameSessionService.StartRpsGame(player1, player2, Context.Channel.Id, actualMessageId,
+        GameOpponent gameOpponent = player2 is null ? new BotOpponent() : player2;
+        var creationResult = gameSessionService.StartRpsGame(player1, gameOpponent, Context.Channel.Id, actualMessageId,
             Context.Guild?.Id ?? 0);
 
-        if (creationResult.Status != GameCreationStatus.Success)
+        if (creationResult is not GameCreationSucceeded(var component, var gameKey))
         {
-            await FollowupAsync(creationResult.ErrorMessage ?? "Failed to start RPS game.", ephemeral: true)
-                .ConfigureAwait(false);
+            var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ?? "Failed to start RPS game.";
+            await FollowupAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
             return;
         }
 
@@ -57,7 +58,7 @@ public class GameInteractionModule(
             await responseMessage.ModifyAsync(props =>
             {
                 props.Content = "";
-                props.Components = creationResult.Component;
+                props.Components = component;
                 props.Flags = MessageFlags.ComponentsV2;
             }).ConfigureAwait(false);
         }
@@ -68,16 +69,16 @@ public class GameInteractionModule(
             return;
         }
 
-        var game = gameSessionService.GetRpsGame(actualMessageId.ToString());
+        var game = gameSessionService.GetRpsGame(gameKey);
         if (game is { BothPlayersChosen: true })
         {
-            var updateResult = await gameSessionService.ProcessRpsChoiceAsync(actualMessageId.ToString(), player1,
+            var updateResult = await gameSessionService.ProcessRpsChoiceAsync(gameKey, player1,
                 game.GetChoice(player1.Id), Context.Guild?.Id ?? 0).ConfigureAwait(false);
-            if (updateResult.Status == GameUpdateStatus.GameOver)
+            if (updateResult is GameUpdateEnded(var endComponent))
                 await responseMessage.ModifyAsync(props =>
                 {
                     props.Content = "";
-                    props.Components = updateResult.Component;
+                    props.Components = endComponent;
                     props.Flags = MessageFlags.ComponentsV2;
                 }).ConfigureAwait(false);
         }
@@ -100,39 +101,41 @@ public class GameInteractionModule(
             await gameSessionService.ProcessRpsChoiceAsync(messageId.ToString(), Context.User, choice,
                 Context.Guild?.Id ?? 0).ConfigureAwait(false);
 
-        if (!string.IsNullOrEmpty(updateResult.ErrorMessage))
+        switch (updateResult)
         {
-            await FollowupAsync(updateResult.ErrorMessage, ephemeral: true).ConfigureAwait(false);
-            if (updateResult.Status != GameUpdateStatus.GameNotFound) return;
-            try
-            {
-                var msg = await Context.Interaction.GetOriginalResponseAsync().ConfigureAwait(false);
-                if (msg != null)
-                    await msg.ModifyAsync(p => p.Components = new ComponentBuilder().Build()).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to disable components on expired RPS game {MessageId}", messageId);
-            }
+            case GameUpdateError error:
+                await FollowupAsync(error.ErrorMessage, ephemeral: true).ConfigureAwait(false);
+                if (error is not GameNotFound) return;
+                try
+                {
+                    var msg = await Context.Interaction.GetOriginalResponseAsync().ConfigureAwait(false);
+                    if (msg != null)
+                        await msg.ModifyAsync(p => p.Components = new ComponentBuilder().Build()).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to disable components on expired RPS game {MessageId}", messageId);
+                }
 
-            return;
-        }
+                return;
 
-        try
-        {
-            await ModifyOriginalResponseAsync(props =>
-            {
-                props.Content = "";
-                props.Components = updateResult.Component;
-                props.Flags = MessageFlags.ComponentsV2;
-            }).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to modify message for RPS game {MessageId} after choice.", messageId);
-            await FollowupAsync("Game updated.",
-                ephemeral: updateResult.Status != GameUpdateStatus.GameOver &&
-                           updateResult.Status != GameUpdateStatus.Success).ConfigureAwait(false);
+            case GameUpdateCompleted(var updatedComponent):
+                try
+                {
+                    await ModifyOriginalResponseAsync(props =>
+                    {
+                        props.Content = "";
+                        props.Components = updatedComponent;
+                        props.Flags = MessageFlags.ComponentsV2;
+                    }).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to modify message for RPS game {MessageId} after choice.", messageId);
+                    await FollowupAsync("Game updated.", ephemeral: false).ConfigureAwait(false);
+                }
+
+                break;
         }
     }
 
@@ -162,44 +165,43 @@ public class GameInteractionModule(
         var responseMessage = await GetOriginalResponseAsync().ConfigureAwait(false);
         var actualMessageId = responseMessage.Id;
 
+        GameOpponent gameOpponent = player2User is null ? new BotOpponent() : player2User;
         var creationResult =
-            gameSessionService.StartTicTacToeGame(player1User, player2User, Context.Channel.Id, actualMessageId);
+            gameSessionService.StartTicTacToeGame(player1User, gameOpponent, Context.Channel.Id, actualMessageId);
 
-        if (creationResult.Status != GameCreationStatus.Success)
+        if (creationResult is not GameCreationSucceeded(var component, var gameKey))
         {
-            await FollowupAsync(creationResult.ErrorMessage ?? "Failed to start Tic Tac Toe game.", ephemeral: true)
-                .ConfigureAwait(false);
+            var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ??
+                               "Failed to start Tic Tac Toe game.";
+            await FollowupAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
             return;
         }
 
         await responseMessage.ModifyAsync(props =>
         {
             props.Content = "";
-            props.Components = creationResult.Component;
+            props.Components = component;
             props.Flags = MessageFlags.ComponentsV2;
         }).ConfigureAwait(false);
 
-        if (creationResult.GameKey != null)
+        var game = gameSessionService.GetTicTacToeGame(gameKey);
+        if (game is { IsGameOver: false, CurrentPlayerIsBot: true })
         {
-            var game = gameSessionService.GetTicTacToeGame(creationResult.GameKey);
-            if (game is { IsGameOver: false, CurrentPlayerIsBot: true })
+            var botMove = await game.GetBestMoveAsync().ConfigureAwait(false);
+            if (botMove.HasValue)
             {
-                var botMove = await game.GetBestMoveAsync().ConfigureAwait(false);
-                if (botMove.HasValue)
-                {
-                    var (row, col) = botMove.Value;
-                    var updateResult = await gameSessionService.ProcessTicTacToeMoveAsync(creationResult.GameKey,
-                        client.CurrentUser, row, col,
-                        Context.Guild?.Id ?? 0).ConfigureAwait(false);
+                var (row, col) = botMove.Value;
+                var updateResult = await gameSessionService.ProcessTicTacToeMoveAsync(gameKey,
+                    client.CurrentUser, row, col,
+                    Context.Guild?.Id ?? 0).ConfigureAwait(false);
 
-                    if (updateResult.Status != GameUpdateStatus.Error)
-                        await responseMessage.ModifyAsync(props =>
-                        {
-                            props.Content = "";
-                            props.Components = updateResult.Component;
-                            props.Flags = MessageFlags.ComponentsV2;
-                        }).ConfigureAwait(false);
-                }
+                if (updateResult is GameUpdateCompleted(var updatedComponent))
+                    await responseMessage.ModifyAsync(props =>
+                    {
+                        props.Content = "";
+                        props.Components = updatedComponent;
+                        props.Flags = MessageFlags.ComponentsV2;
+                    }).ConfigureAwait(false);
             }
         }
     }
@@ -222,29 +224,32 @@ public class GameInteractionModule(
             await gameSessionService.ProcessTicTacToeMoveAsync(gameId, Context.User, row, col, Context.Guild?.Id ?? 0)
                 .ConfigureAwait(false);
 
-        if (!string.IsNullOrEmpty(updateResult.ErrorMessage))
+        switch (updateResult)
         {
-            await FollowupAsync(updateResult.ErrorMessage, ephemeral: true).ConfigureAwait(false);
-            if (updateResult.Status != GameUpdateStatus.GameNotFound) return;
-            try
-            {
-                await ModifyOriginalResponseAsync(p => p.Components = new ComponentBuilder().Build())
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to disable components on expired TTT game {GameId}", gameId);
-            }
+            case GameUpdateError error:
+                await FollowupAsync(error.ErrorMessage, ephemeral: true).ConfigureAwait(false);
+                if (error is not GameNotFound) return;
+                try
+                {
+                    await ModifyOriginalResponseAsync(p => p.Components = new ComponentBuilder().Build())
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to disable components on expired TTT game {GameId}", gameId);
+                }
 
-            return;
+                return;
+
+            case GameUpdateCompleted(var updatedComponent):
+                await ModifyOriginalResponseAsync(props =>
+                {
+                    props.Content = "";
+                    props.Components = updatedComponent;
+                    props.Flags = MessageFlags.ComponentsV2;
+                }).ConfigureAwait(false);
+                break;
         }
-
-        await ModifyOriginalResponseAsync(props =>
-        {
-            props.Content = "";
-            props.Components = updateResult.Component;
-            props.Flags = MessageFlags.ComponentsV2;
-        }).ConfigureAwait(false);
     }
 
     // --- HandCricket Command ---
@@ -285,17 +290,18 @@ public class GameInteractionModule(
         var creationResult =
             gameSessionService.StartHandCricketGame(actualPlayer1, actualPlayer2, Context.Channel.Id, actualMessageId);
 
-        if (creationResult.Status != GameCreationStatus.Success)
+        if (creationResult is not GameCreationSucceeded(var component, _))
         {
-            await FollowupAsync(creationResult.ErrorMessage ?? "Failed to start Hand Cricket game.", ephemeral: true)
-                .ConfigureAwait(false);
+            var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ??
+                               "Failed to start Hand Cricket game.";
+            await FollowupAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
             return;
         }
 
         await responseMessage.ModifyAsync(props =>
         {
             props.Content = "";
-            props.Components = creationResult.Component;
+            props.Components = component;
             props.Flags = MessageFlags.ComponentsV2;
         }).ConfigureAwait(false);
     }
@@ -309,28 +315,31 @@ public class GameInteractionModule(
             await gameSessionService.ProcessHandCricketActionAsync(gameId, Context.User, action, data,
                 Context.Guild.Id).ConfigureAwait(false);
 
-        if (!string.IsNullOrEmpty(updateResult.ErrorMessage))
+        switch (updateResult)
         {
-            await FollowupAsync(updateResult.ErrorMessage, ephemeral: true).ConfigureAwait(false);
-            if (updateResult.Status != GameUpdateStatus.GameNotFound) return;
-            try
-            {
-                await ModifyOriginalResponseAsync(p => p.Components = new ComponentBuilder().Build())
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to disable components on expired HC game {GameId}", gameId);
-            }
+            case GameUpdateError error:
+                await FollowupAsync(error.ErrorMessage, ephemeral: true).ConfigureAwait(false);
+                if (error is not GameNotFound) return;
+                try
+                {
+                    await ModifyOriginalResponseAsync(p => p.Components = new ComponentBuilder().Build())
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to disable components on expired HC game {GameId}", gameId);
+                }
 
-            return;
+                return;
+
+            case GameUpdateCompleted(var updatedComponent):
+                await ModifyOriginalResponseAsync(props =>
+                {
+                    props.Content = "";
+                    props.Components = updatedComponent;
+                    props.Flags = MessageFlags.ComponentsV2;
+                }).ConfigureAwait(false);
+                break;
         }
-
-        await ModifyOriginalResponseAsync(props =>
-        {
-            props.Content = "";
-            props.Components = updateResult.Component;
-            props.Flags = MessageFlags.ComponentsV2;
-        }).ConfigureAwait(false);
     }
 }

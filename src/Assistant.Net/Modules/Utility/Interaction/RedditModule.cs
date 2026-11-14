@@ -19,7 +19,10 @@ public class RedditModule(
     private const int MaxPosts = 5;
     private const string DefaultTimeFilter = "week";
     private const string GalleryDomain = "www.reddit.com/gallery";
-    private static readonly HashSet<string> VideoDomains = ["redgifs.com", "v.redd.it", "imgur.com", "i.imgur.com"];
+
+    private static readonly HashSet<string> VideoDomains =
+        [with(StringComparer.OrdinalIgnoreCase), "redgifs.com", "v.redd.it", "imgur.com", "i.imgur.com"];
+
     private static readonly Random Random = Random.Shared;
 
     // --- Helper Methods ---
@@ -252,6 +255,6 @@ public class RedditModule(
             (processedPosts[k], processedPosts[n]) = (processedPosts[n], processedPosts[k]);
         }
 
-        return processedPosts.Take(limit).ToList();
+        return [.. processedPosts.Take(limit)];
     }
 }

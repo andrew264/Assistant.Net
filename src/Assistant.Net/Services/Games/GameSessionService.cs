@@ -9,37 +9,43 @@ using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Services.Games;
 
-public enum GameCreationStatus
-{
-    Success,
-    PlayersInvalid,
-    InternalError
-}
+public readonly record struct BotOpponent;
 
-public enum GameUpdateStatus
-{
-    Success,
-    GameNotFound,
-    NotPlayerTurn,
-    InvalidMove,
-    AlreadyChosen,
-    NotPlayerInGame,
-    Error,
-    GameOver
-}
+public union GameOpponent(IUser, BotOpponent);
 
-public record GameCreationResult(
-    GameCreationStatus Status,
-    string? ErrorMessage = null,
-    MessageComponent? Component = null,
-    string? GameKey = null
-);
+// --- Game Creation Results ---
+public closed record GameCreationResult;
 
-public record GameUpdateResult(
-    GameUpdateStatus Status,
-    MessageComponent? Component = null,
-    string? ErrorMessage = null
-);
+public sealed record GameCreationSucceeded(MessageComponent Component, string GameKey) : GameCreationResult;
+
+public closed record GameCreationError(string ErrorMessage) : GameCreationResult;
+
+public sealed record GamePlayersInvalid(string ErrorMessage) : GameCreationError(ErrorMessage);
+
+public sealed record GameCreationFailed(string ErrorMessage) : GameCreationError(ErrorMessage);
+
+// --- Game Update Results ---
+public closed record GameUpdateResult;
+
+public closed record GameUpdateCompleted(MessageComponent Component) : GameUpdateResult;
+
+public sealed record GameUpdateSucceeded(MessageComponent Component) : GameUpdateCompleted(Component);
+
+public sealed record GameUpdateEnded(MessageComponent Component) : GameUpdateCompleted(Component);
+
+public closed record GameUpdateError(string ErrorMessage) : GameUpdateResult;
+
+public sealed record GameNotFound(string ErrorMessage) : GameUpdateError(ErrorMessage);
+
+public sealed record NotPlayerTurn(string ErrorMessage) : GameUpdateError(ErrorMessage);
+
+public sealed record InvalidGameMove(string ErrorMessage) : GameUpdateError(ErrorMessage);
+
+public sealed record AlreadyChosen(string ErrorMessage) : GameUpdateError(ErrorMessage);
+
+public sealed record NotPlayerInGame(string ErrorMessage) : GameUpdateError(ErrorMessage);
+
+public sealed record GameUpdateFailed(string ErrorMessage) : GameUpdateError(ErrorMessage);
 
 public class GameSessionService(
     ILogger<GameSessionService> logger,
@@ -52,13 +58,17 @@ public class GameSessionService(
 
     // --- RPS ---
 
-    public GameCreationResult StartRpsGame(IUser player1, IUser? player2Input, ulong channelId, ulong messageId,
+    public GameCreationResult StartRpsGame(IUser player1, GameOpponent opponent, ulong channelId, ulong messageId,
         ulong guildId)
     {
-        var player2 = player2Input ?? client.CurrentUser;
+        var player2 = opponent switch
+        {
+            IUser user => user,
+            BotOpponent => client.CurrentUser
+        };
 
         if (player1.Id == player2.Id)
-            return new GameCreationResult(GameCreationStatus.PlayersInvalid, "You can't play against yourself!");
+            return new GamePlayersInvalid("You can't play against yourself!");
 
         var game = new RpsGame(player1.Id, player1.Username, player1.IsBot, player2.Id, player2.Username,
             player2.IsBot);
@@ -68,8 +78,7 @@ public class GameSessionService(
         if (!_activeRpsGames.TryAdd(gameKey, tracker))
         {
             logger.LogError("[RPS] Failed to add game with MessageId {MessageId} to active games.", messageId);
-            return new GameCreationResult(GameCreationStatus.InternalError,
-                "Sorry, couldn't start the game due to an internal conflict.");
+            return new GameCreationFailed("Sorry, couldn't start the game due to an internal conflict.");
         }
 
         logger.LogInformation("[RPS] Started game ({MessageId}): {P1} vs {P2}", messageId, player1.Username,
@@ -90,7 +99,7 @@ public class GameSessionService(
             });
         }
 
-        return new GameCreationResult(GameCreationStatus.Success, Component: component, GameKey: gameKey);
+        return new GameCreationSucceeded(component, gameKey);
     }
 
     private async Task ProcessRpsEndOfGame(string gameKey, GameSessionTracker<RpsGame> tracker, ulong guildId)
@@ -130,38 +139,36 @@ public class GameSessionService(
         ulong guildId)
     {
         if (!_activeRpsGames.TryGetValue(gameKey, out var tracker))
-            return new GameUpdateResult(GameUpdateStatus.GameNotFound,
-                ErrorMessage: "This Rock Paper Scissors game has ended or is invalid.");
+            return new GameNotFound("This Rock Paper Scissors game has ended or is invalid.");
 
         var game = tracker.Game;
         tracker.RecordInteraction();
 
         if (user.Id != game.Player1Id && user.Id != game.Player2Id)
-            return new GameUpdateResult(GameUpdateStatus.NotPlayerInGame, ErrorMessage: "This isn't your game!");
+            return new NotPlayerInGame("This isn't your game!");
 
         if (game.HasChosen(user.Id))
-            return new GameUpdateResult(GameUpdateStatus.AlreadyChosen,
-                ErrorMessage: "You have already made your choice!");
+            return new AlreadyChosen("You have already made your choice!");
 
         if (choice == RpsChoice.None)
         {
             logger.LogWarning("[RPS] Invalid choice '{ChoiceString}' received for game {GameKey}", choice, gameKey);
-            return new GameUpdateResult(GameUpdateStatus.InvalidMove, ErrorMessage: "Invalid choice selected.");
+            return new InvalidGameMove("Invalid choice selected.");
         }
 
         if (!game.MakeChoice(user.Id, choice))
         {
             logger.LogWarning("[RPS] Failed to make choice for user {User} in game {GameKey}", user.Username, gameKey);
-            return new GameUpdateResult(GameUpdateStatus.Error, ErrorMessage: "Failed to register your choice.");
+            return new GameUpdateFailed("Failed to register your choice.");
         }
 
         var messageId = ulong.Parse(gameKey);
 
         if (!game.BothPlayersChosen)
-            return new GameUpdateResult(GameUpdateStatus.Success, GameUiFactory.BuildRpsGameComponent(messageId, game));
+            return new GameUpdateSucceeded(GameUiFactory.BuildRpsGameComponent(messageId, game));
 
         await ProcessRpsEndOfGame(gameKey, tracker, guildId).ConfigureAwait(false);
-        return new GameUpdateResult(GameUpdateStatus.GameOver, GameUiFactory.BuildRpsGameComponent(messageId, game));
+        return new GameUpdateEnded(GameUiFactory.BuildRpsGameComponent(messageId, game));
     }
 
     public bool IsRpsGameActive(string gameKey) => _activeRpsGames.ContainsKey(gameKey);
@@ -169,13 +176,18 @@ public class GameSessionService(
 
     // --- Tic Tac Toe ---
 
-    public GameCreationResult StartTicTacToeGame(IUser player1User, IUser? opponent, ulong channelId, ulong messageId)
+    public GameCreationResult StartTicTacToeGame(IUser player1User, GameOpponent opponent, ulong channelId,
+        ulong messageId)
     {
-        var player2User = opponent == null || opponent.Id == player1User.Id ? client.CurrentUser : opponent;
+        var player2User = opponent switch
+        {
+            IUser user when user.Id == player1User.Id => client.CurrentUser,
+            IUser user => user,
+            BotOpponent => client.CurrentUser
+        };
 
         if (player1User.IsBot && player2User.IsBot)
-            return new GameCreationResult(GameCreationStatus.PlayersInvalid,
-                "Two bots can't play Tic Tac Toe against each other!");
+            return new GamePlayersInvalid("Two bots can't play Tic Tac Toe against each other!");
 
         var gameId = Guid.NewGuid().ToString();
         IUser playerX, playerO;
@@ -197,36 +209,32 @@ public class GameSessionService(
         if (!_activeTicTacToeGames.TryAdd(gameId, tracker))
         {
             logger.LogError("[TTT] Failed to add new game with ID {GameId} to active games.", gameId);
-            return new GameCreationResult(GameCreationStatus.InternalError,
-                "Sorry, couldn't start the game due to an internal error.");
+            return new GameCreationFailed("Sorry, couldn't start the game due to an internal error.");
         }
 
         logger.LogInformation("[TTT] Started game {GameId}: {PlayerX} (X) vs {PlayerO} (O)", gameId, playerX.Username,
             playerO.Username);
 
         var component = GameUiFactory.BuildTicTacToeComponent(game);
-        return new GameCreationResult(GameCreationStatus.Success, Component: component, GameKey: gameId);
+        return new GameCreationSucceeded(component, gameId);
     }
 
     public async Task<GameUpdateResult> ProcessTicTacToeMoveAsync(string gameId, IUser user, int row, int col,
         ulong guildId)
     {
         if (!_activeTicTacToeGames.TryGetValue(gameId, out var tracker))
-            return new GameUpdateResult(GameUpdateStatus.GameNotFound,
-                ErrorMessage: "This game session has expired or is invalid.");
+            return new GameNotFound("This game session has expired or is invalid.");
 
         var game = tracker.Game;
         tracker.RecordInteraction();
 
         if (!game.IsPlayerInGame(user.Id))
-            return new GameUpdateResult(GameUpdateStatus.NotPlayerInGame,
-                ErrorMessage: "You are not part of this game.");
+            return new NotPlayerInGame("You are not part of this game.");
         if (!game.IsPlayerTurn(user.Id))
-            return new GameUpdateResult(GameUpdateStatus.NotPlayerTurn,
-                ErrorMessage: $"It's not your turn! Wait for {game.CurrentPlayerMention}.");
+            return new NotPlayerTurn($"It's not your turn! Wait for {game.CurrentPlayerMention}.");
 
         if (!game.MakeMove(row, col))
-            return new GameUpdateResult(GameUpdateStatus.InvalidMove, ErrorMessage: "That spot is already taken!");
+            return new InvalidGameMove("That spot is already taken!");
 
         if (game is { IsGameOver: false, CurrentPlayerIsBot: true })
         {
@@ -241,13 +249,13 @@ public class GameSessionService(
         var component = GameUiFactory.BuildTicTacToeComponent(game);
 
         if (!game.IsGameOver)
-            return new GameUpdateResult(GameUpdateStatus.Success, component);
+            return new GameUpdateSucceeded(component);
 
         _activeTicTacToeGames.TryRemove(game.GameId, out _);
         await ProcessTicTacToeEndOfGame(game, guildId).ConfigureAwait(false);
         logger.LogInformation("[TTT] Game {GameId} ended. Result: {Result}", game.GameId, game.Result);
 
-        return new GameUpdateResult(GameUpdateStatus.GameOver, component);
+        return new GameUpdateEnded(component);
     }
 
     private async Task ProcessTicTacToeEndOfGame(TicTacToeGame game, ulong guildId)
@@ -283,9 +291,9 @@ public class GameSessionService(
     public GameCreationResult StartHandCricketGame(IUser player1, IUser player2, ulong channelId, ulong messageId)
     {
         if (player1.Id == player2.Id)
-            return new GameCreationResult(GameCreationStatus.PlayersInvalid, "You can't play against yourself!");
+            return new GamePlayersInvalid("You can't play against yourself!");
         if (player1.IsBot || player2.IsBot)
-            return new GameCreationResult(GameCreationStatus.PlayersInvalid, "Bots cannot play Hand Cricket!");
+            return new GamePlayersInvalid("Bots cannot play Hand Cricket!");
 
         var game = new HandCricketGame(player1.Id, player1.Username, player2.Id, player2.Username);
         var tracker = new GameSessionTracker<HandCricketGame>(game, channelId, messageId);
@@ -293,17 +301,15 @@ public class GameSessionService(
         if (!_activeHandCricketGames.TryAdd(game.GameId, tracker))
         {
             logger.LogError("[HC] Failed to add game {GameId} to active dictionary.", game.GameId);
-            return new GameCreationResult(GameCreationStatus.InternalError,
-                "Failed to start the game due to a conflict. Please try again.");
+            return new GameCreationFailed("Failed to start the game due to a conflict. Please try again.");
         }
 
         logger.LogInformation("[HC] Started game {GameId}: {P1} vs {P2} in Channel {ChannelId}", game.GameId,
             player1.Username, player2.Username, channelId);
 
-        return new GameCreationResult(
-            GameCreationStatus.Success,
-            Component: GameUiFactory.BuildHandCricketComponent(game),
-            GameKey: game.GameId
+        return new GameCreationSucceeded(
+            GameUiFactory.BuildHandCricketComponent(game),
+            game.GameId
         );
     }
 
@@ -311,14 +317,13 @@ public class GameSessionService(
         string data, ulong guildId)
     {
         if (!_activeHandCricketGames.TryGetValue(gameId, out var tracker))
-            return new GameUpdateResult(GameUpdateStatus.GameNotFound,
-                ErrorMessage: "This Hand Cricket game has ended or is invalid.");
+            return new GameNotFound("This Hand Cricket game has ended or is invalid.");
 
         var game = tracker.Game;
         tracker.RecordInteraction();
 
         if (user.Id != game.Player1Id && user.Id != game.Player2Id)
-            return new GameUpdateResult(GameUpdateStatus.NotPlayerInGame, ErrorMessage: "This isn't your game!");
+            return new NotPlayerInGame("This isn't your game!");
 
         string? userVisibleErrorMessage = null;
 
@@ -403,8 +408,7 @@ public class GameSessionService(
                                     await ProcessHandCricketEndOfGame(game, guildId).ConfigureAwait(false);
                                     logger.LogInformation("[HC] Game {GameId} finished.", game.GameId);
 
-                                    return new GameUpdateResult(GameUpdateStatus.GameOver,
-                                        GameUiFactory.BuildHandCricketComponent(game));
+                                    return new GameUpdateEnded(GameUiFactory.BuildHandCricketComponent(game));
                                 }
                             }
                         }
@@ -427,8 +431,8 @@ public class GameSessionService(
         }
 
         return !string.IsNullOrEmpty(userVisibleErrorMessage)
-            ? new GameUpdateResult(GameUpdateStatus.Error, ErrorMessage: userVisibleErrorMessage)
-            : new GameUpdateResult(GameUpdateStatus.Success, GameUiFactory.BuildHandCricketComponent(game));
+            ? new GameUpdateFailed(userVisibleErrorMessage)
+            : new GameUpdateSucceeded(GameUiFactory.BuildHandCricketComponent(game));
     }
 
     private async Task ProcessHandCricketEndOfGame(HandCricketGame game, ulong guildId)

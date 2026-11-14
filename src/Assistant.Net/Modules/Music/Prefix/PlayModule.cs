@@ -14,10 +14,11 @@ namespace Assistant.Net.Modules.Music.Prefix;
 public class PlayModule(MusicService musicService, ILogger<PlayModule> logger)
     : MusicPrefixModuleBase(musicService, logger)
 {
-    private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> AudioExtensions =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".opus", ".webm", ".mp4"
-    };
+    ];
 
     private async Task HandleSearchResultsUi(IReadOnlyList<LavalinkTrack> tracks, string originalQuery)
     {
@@ -92,31 +93,21 @@ public class PlayModule(MusicService musicService, ILogger<PlayModule> logger)
         var loadResult = await MusicService.LoadAndQueueTrackAsync(player, query, Context.User, preferredTitle)
             .ConfigureAwait(false);
 
-        switch (loadResult.Status)
+        await (loadResult switch
         {
-            case TrackLoadStatus.TrackLoaded:
-                await ReplyAsync(
-                        $"Added to queue: {loadResult.LoadedTrack!.Title.AsMarkdownLink(loadResult.LoadedTrack.Uri?.ToString())}")
-                    .ConfigureAwait(false);
-                await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.PlaylistLoaded:
-                await ReplyAsync(
-                        $"Added {loadResult.Tracks.Count} tracks from playlist '{loadResult.PlaylistInformation!.Name.AsMarkdownLink(loadResult.OriginalQuery)}' to queue.")
-                    .ConfigureAwait(false);
-                await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.SearchResults:
-                await HandleSearchResultsUi(loadResult.Tracks, loadResult.OriginalQuery).ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.NoMatches:
-                await ReplyAsync($"❌ No results found for: `{loadResult.OriginalQuery}`").ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.LoadFailed:
-            default:
-                await ReplyAsync($"❌ Failed to load track(s): {loadResult.ErrorMessage ?? "Unknown error"}")
-                    .ConfigureAwait(false);
-                break;
+            TrackLoaded(var track, _) => ConfirmAndStartAsync(
+                $"Added to queue: {track.Title.AsMarkdownLink(track.Uri?.ToString())}"),
+            PlaylistLoaded(var tracks, var playlist, var originalQuery) => ConfirmAndStartAsync(
+                $"Added {tracks.Count} tracks from playlist '{playlist.Name.AsMarkdownLink(originalQuery)}' to queue."),
+            SearchResultsLoaded(var tracks, var originalQuery) => HandleSearchResultsUi(tracks, originalQuery),
+            NoMatchesResult(var originalQuery) => ReplyAsync($"❌ No results found for: `{originalQuery}`"),
+            LoadFailedResult(var error, _) => ReplyAsync($"❌ Failed to load track(s): {error}")
+        }).ConfigureAwait(false);
+
+        async Task ConfirmAndStartAsync(string message)
+        {
+            await ReplyAsync(message).ConfigureAwait(false);
+            await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
         }
     }
 

@@ -7,6 +7,8 @@ using Discord.WebSocket;
 
 namespace Assistant.Net.Modules.Utility.Interaction;
 
+public union ReminderTarget(IUser, ITextChannel);
+
 public class ReminderModule(ReminderService reminderService)
     : InteractionModuleBase<SocketInteractionContext>
 {
@@ -15,45 +17,38 @@ public class ReminderModule(ReminderService reminderService)
         [Summary("target", "Who or what to remind (User or Channel). Leave empty for yourself.")]
         IMentionable? target = null)
     {
-        var targetId = Context.User.Id;
-        var isDm = true;
-        var contextLabel = "Yourself";
+        ReminderTarget reminderTarget;
+        switch (target)
+        {
+            case null:
+                reminderTarget = Context.User;
+                break;
+            case IUser { IsBot: true }:
+                await RespondAsync("You cannot set reminders for bots.", ephemeral: true).ConfigureAwait(false);
+                return;
+            case IUser user when user.Id != Context.User.Id &&
+                                 (Context.User as IGuildUser)?.GuildPermissions is not { ManageMessages: true }:
+                await RespondAsync("You need 'Manage Messages' permission to set reminders for other users.",
+                    ephemeral: true).ConfigureAwait(false);
+                return;
+            case IUser user:
+                reminderTarget = user;
+                break;
+            case ITextChannel channel:
+                reminderTarget = channel;
+                break;
+            default:
+                await RespondAsync("Invalid target. Please select a User or a Text Channel.", ephemeral: true)
+                    .ConfigureAwait(false);
+                return;
+        }
 
-        if (target != null)
-            switch (target)
-            {
-                case IUser { IsBot: true }:
-                    await RespondAsync("You cannot set reminders for bots.", ephemeral: true).ConfigureAwait(false);
-                    return;
-                case IUser user:
-                {
-                    if (user.Id != Context.User.Id)
-                    {
-                        var permissions = (Context.User as IGuildUser)?.GuildPermissions;
-                        if (permissions is not { ManageMessages: true })
-                        {
-                            await RespondAsync(
-                                "You need 'Manage Messages' permission to set reminders for other users.",
-                                ephemeral: true).ConfigureAwait(false);
-                            return;
-                        }
-
-                        targetId = user.Id;
-                        contextLabel = $"@{user.Username}";
-                    }
-
-                    break;
-                }
-                case ITextChannel channel:
-                    targetId = channel.Id;
-                    isDm = false;
-                    contextLabel = $"#{channel.Name}";
-                    break;
-                default:
-                    await RespondAsync("Invalid target. Please select a User or a Text Channel.", ephemeral: true)
-                        .ConfigureAwait(false);
-                    return;
-            }
+        var (targetId, isDm, contextLabel) = reminderTarget switch
+        {
+            IUser user when user.Id == Context.User.Id => (user.Id, true, "Yourself"),
+            IUser user => (user.Id, true, $"@{user.Username}"),
+            ITextChannel channel => (channel.Id, false, $"#{channel.Name}")
+        };
 
         var typeStr = isDm ? "dm" : "channel";
         var customId = $"remind:create:modal:{targetId}:{typeStr}";

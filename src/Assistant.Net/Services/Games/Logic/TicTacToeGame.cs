@@ -258,7 +258,7 @@ public class TicTacToeGame
 
     private static List<(int row, int col)> GetEmptyCells(PlayerMarker[,] boardState)
     {
-        var cells = new List<(int row, int col)>(BoardSize * BoardSize);
+        List<(int row, int col)> cells = [with(BoardSize * BoardSize)];
         for (var i = 0; i < BoardSize; i++)
         for (var j = 0; j < BoardSize; j++)
             if (boardState[i, j] == PlayerMarker.None)

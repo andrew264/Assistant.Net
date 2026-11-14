@@ -167,8 +167,8 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
             return;
         }
 
-        var chars1 = new List<char>(name1);
-        var chars2 = new List<char>(name2);
+        List<char> chars1 = [with(name1.Length), .. name1];
+        List<char> chars2 = [with(name2.Length), .. name2];
 
         for (var i = 0; i < chars1.Count; i++)
         {

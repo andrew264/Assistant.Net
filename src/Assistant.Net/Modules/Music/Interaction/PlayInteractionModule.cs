@@ -84,32 +84,22 @@ public class PlayInteractionModule(MusicService musicService, ILogger<PlayIntera
 
         var loadResult = await MusicService.LoadAndQueueTrackAsync(player, query, Context.User).ConfigureAwait(false);
 
-        switch (loadResult.Status)
+        await (loadResult switch
         {
-            case TrackLoadStatus.TrackLoaded:
-                await RespondOrFollowupAsync(
-                        $"Added to queue: {loadResult.LoadedTrack!.Title.AsMarkdownLink(loadResult.LoadedTrack.Uri?.ToString())}")
-                    .ConfigureAwait(false);
-                await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.PlaylistLoaded:
-                await RespondOrFollowupAsync(
-                        $"Added {loadResult.Tracks.Count} tracks from playlist '{loadResult.PlaylistInformation!.Name.AsMarkdownLink(loadResult.OriginalQuery)}' to queue.")
-                    .ConfigureAwait(false);
-                await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.SearchResults:
-                await HandleSearchResultsUi(loadResult.Tracks, loadResult.OriginalQuery).ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.NoMatches:
-                await RespondOrFollowupAsync($"❌ No results found for: `{loadResult.OriginalQuery}`", true)
-                    .ConfigureAwait(false);
-                break;
-            case TrackLoadStatus.LoadFailed:
-            default:
-                await RespondOrFollowupAsync($"❌ Failed to load track(s): {loadResult.ErrorMessage ?? "Unknown error"}",
-                    true).ConfigureAwait(false);
-                break;
+            TrackLoaded(var track, _) => ConfirmAndStartAsync(
+                $"Added to queue: {track.Title.AsMarkdownLink(track.Uri?.ToString())}"),
+            PlaylistLoaded(var tracks, var playlist, var originalQuery) => ConfirmAndStartAsync(
+                $"Added {tracks.Count} tracks from playlist '{playlist.Name.AsMarkdownLink(originalQuery)}' to queue."),
+            SearchResultsLoaded(var tracks, var originalQuery) => HandleSearchResultsUi(tracks, originalQuery),
+            NoMatchesResult(var originalQuery) => RespondOrFollowupAsync($"❌ No results found for: `{originalQuery}`",
+                true),
+            LoadFailedResult(var error, _) => RespondOrFollowupAsync($"❌ Failed to load track(s): {error}", true)
+        }).ConfigureAwait(false);
+
+        async Task ConfirmAndStartAsync(string message)
+        {
+            await RespondOrFollowupAsync(message).ConfigureAwait(false);
+            await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
         }
     }
 

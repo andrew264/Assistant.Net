@@ -18,6 +18,9 @@ public class GameStatsModule(
 {
     private const int ResultsPerPage = 10;
 
+    private static readonly HashSet<string> GameNames =
+        [with(StringComparer.OrdinalIgnoreCase), .. GameStatsService.GameNames];
+
     [SlashCommand("leaderboard", "Shows the leaderboard for a game in this server.")]
     [RequireContext(ContextType.Guild)]
     public async Task LeaderboardAsync(
@@ -27,7 +30,7 @@ public class GameStatsModule(
         await DeferAsync().ConfigureAwait(false);
         var guildId = Context.Guild.Id;
 
-        if (!GameStatsService.GameNames.Contains(gameName, StringComparer.OrdinalIgnoreCase))
+        if (!GameNames.Contains(gameName))
         {
             await FollowupAsync($"Invalid game specified: {gameName}", ephemeral: true).ConfigureAwait(false);
             return;
@@ -105,7 +108,7 @@ public class GameStatsModule(
         var targetUser = user ?? Context.User;
 
         if (gameName != null &&
-            !GameStatsService.GameNames.Contains(gameName, StringComparer.OrdinalIgnoreCase))
+            !GameNames.Contains(gameName))
         {
             await FollowupAsync($"Invalid game specified: {gameName}", ephemeral: true).ConfigureAwait(false);
             return;
@@ -173,8 +176,7 @@ public class GameStatsModule(
             else
             {
                 var knownGames = userStatsList
-                    .Where(s => GameStatsService.GameNames.Contains(
-                        GameStatsService.GetGameName(s.GameType), StringComparer.OrdinalIgnoreCase))
+                    .Where(s => GameNames.Contains(GameStatsService.GetGameName(s.GameType)))
                     .OrderBy(s => GameStatsService.GetGameName(s.GameType))
                     .ToList();
 
