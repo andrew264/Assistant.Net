@@ -143,6 +143,7 @@ builder.Services.AddHostedService<GameTimeoutSweeperService>();
 builder.Services.AddSingleton<PollService>();
 builder.Services.AddSingleton<StarboardConfigService>();
 builder.Services.AddSingleton<LoggingConfigService>();
+builder.Services.AddSingleton<TunnelConfigService>();
 builder.Services.AddSingleton<ReminderService>();
 builder.Services.AddSingleton<WebhookService>();
 builder.Services.AddSingleton<MusicService>();
@@ -155,6 +156,7 @@ builder.Services.AddSingleton<GeniusLyricsService>();
 // Observers (Hooking Discord events)
 builder.Services.AddHostedService<UserActivityTrackingService>();
 builder.Services.AddHostedService<StarboardService>();
+builder.Services.AddHostedService<TunnelService>();
 builder.Services.AddHostedService<MessageLogger>();
 builder.Services.AddHostedService<UserLogger>();
 builder.Services.AddHostedService<VoiceLogger>();

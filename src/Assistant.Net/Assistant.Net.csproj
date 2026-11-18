@@ -11,6 +11,7 @@
         <PublishSingleFile>true</PublishSingleFile>
         <SelfContained>true</SelfContained>
         <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+        <Features>runtime-async=on</Features>
     </PropertyGroup>
 
     <ItemGroup>

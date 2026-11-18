@@ -26,6 +26,9 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
     public DbSet<DmRelayChannelEntity> DmRelayChannels { get; set; }
     public DbSet<DmRelayMappingEntity> DmRelayMappings { get; set; }
 
+    public DbSet<TunnelEntity> Tunnels { get; set; }
+    public DbSet<TunnelMessageMappingEntity> TunnelMessageMappings { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -166,5 +169,38 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
 
         modelBuilder.Entity<DmRelayChannelEntity>(entity => { entity.Property(e => e.UserId); });
         modelBuilder.Entity<DmRelayMappingEntity>(entity => { entity.HasIndex(e => e.RelayMessageId); });
+
+        modelBuilder.Entity<TunnelEntity>(entity =>
+        {
+            entity.HasIndex(e => e.ChannelAId).IsUnique();
+            entity.HasIndex(e => e.ChannelBId).IsUnique();
+
+            entity.HasOne(e => e.GuildA)
+                .WithMany()
+                .HasForeignKey(e => e.GuildAId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.GuildB)
+                .WithMany()
+                .HasForeignKey(e => e.GuildBId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TunnelMessageMappingEntity>(entity =>
+        {
+            entity.HasIndex(e => new { e.TunnelId, e.SourceMessageId });
+            entity.HasIndex(e => e.TargetMessageId);
+            entity.HasIndex(e => e.CreatedAt);
+
+            entity.HasOne(e => e.Tunnel)
+                .WithMany()
+                .HasForeignKey(e => e.TunnelId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }

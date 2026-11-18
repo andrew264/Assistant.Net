@@ -11,6 +11,7 @@ public interface IUnitOfWork : IAsyncDisposable, IDisposable
     IStarboardRepository Starboard { get; }
     ILoggingConfigRepository Logging { get; }
     IDmRelayRepository DmRelay { get; }
+    ITunnelRepository Tunnels { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

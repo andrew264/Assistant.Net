@@ -13,6 +13,7 @@ public class UnitOfWork(AssistantDbContext context) : IUnitOfWork
     public IStarboardRepository Starboard => field ??= new StarboardRepository(context);
     public ILoggingConfigRepository Logging => field ??= new LoggingConfigRepository(context);
     public IDmRelayRepository DmRelay => field ??= new DmRelayRepository(context);
+    public ITunnelRepository Tunnels => field ??= new TunnelRepository(context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
