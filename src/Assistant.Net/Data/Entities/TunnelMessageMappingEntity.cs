@@ -14,13 +14,15 @@ public class TunnelMessageMappingEntity
 
     [ForeignKey(nameof(TunnelId))] public TunnelEntity Tunnel { get; set; } = null!;
 
-    public ulong SourceChannelId { get; set; }
+    public ulong OriginMessageId { get; set; }
 
-    public ulong SourceMessageId { get; set; }
+    public ulong GuildId { get; set; }
 
-    public ulong TargetChannelId { get; set; }
+    public ulong ChannelId { get; set; }
 
-    public ulong TargetMessageId { get; set; }
+    public ulong MessageId { get; set; }
+
+    public bool IsOrigin { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

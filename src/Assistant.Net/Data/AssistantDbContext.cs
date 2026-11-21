@@ -27,6 +27,7 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
     public DbSet<DmRelayMappingEntity> DmRelayMappings { get; set; }
 
     public DbSet<TunnelEntity> Tunnels { get; set; }
+    public DbSet<TunnelEndpointEntity> TunnelEndpoints { get; set; }
     public DbSet<TunnelMessageMappingEntity> TunnelMessageMappings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -172,29 +173,38 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
 
         modelBuilder.Entity<TunnelEntity>(entity =>
         {
-            entity.HasIndex(e => e.ChannelAId).IsUnique();
-            entity.HasIndex(e => e.ChannelBId).IsUnique();
-
-            entity.HasOne(e => e.GuildA)
-                .WithMany()
-                .HasForeignKey(e => e.GuildAId)
-                .OnDelete(DeleteBehavior.Cascade);
-
-            entity.HasOne(e => e.GuildB)
-                .WithMany()
-                .HasForeignKey(e => e.GuildBId)
-                .OnDelete(DeleteBehavior.Cascade);
-
             entity.HasOne(e => e.CreatedByUser)
                 .WithMany()
                 .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(e => e.Endpoints)
+                .WithOne(ep => ep.Tunnel)
+                .HasForeignKey(ep => ep.TunnelId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TunnelEndpointEntity>(entity =>
+        {
+            entity.HasIndex(e => new { e.TunnelId, e.ChannelId }).IsUnique();
+            entity.HasIndex(e => e.ChannelId);
+            entity.HasIndex(e => e.GuildId);
+
+            entity.HasOne(e => e.Guild)
+                .WithMany()
+                .HasForeignKey(e => e.GuildId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.AddedByUser)
+                .WithMany()
+                .HasForeignKey(e => e.AddedByUserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<TunnelMessageMappingEntity>(entity =>
         {
-            entity.HasIndex(e => new { e.TunnelId, e.SourceMessageId });
-            entity.HasIndex(e => e.TargetMessageId);
+            entity.HasIndex(e => new { e.TunnelId, e.MessageId });
+            entity.HasIndex(e => new { e.TunnelId, e.OriginMessageId });
             entity.HasIndex(e => e.CreatedAt);
 
             entity.HasOne(e => e.Tunnel)

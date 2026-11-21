@@ -9,12 +9,13 @@ public class TunnelRepository(AssistantDbContext context) : ITunnelRepository
     public async Task<List<TunnelEntity>> GetAllAsync() =>
         await context.Tunnels
             .AsNoTracking()
+            .Include(t => t.Endpoints)
             .ToListAsync()
             .ConfigureAwait(false);
 
     public async Task<TunnelEntity?> GetByIdAsync(int tunnelId, bool asNoTracking = true)
     {
-        var query = context.Tunnels.AsQueryable();
+        var query = context.Tunnels.Include(t => t.Endpoints).AsQueryable();
         if (asNoTracking) query = query.AsNoTracking();
 
         return await query
@@ -22,87 +23,97 @@ public class TunnelRepository(AssistantDbContext context) : ITunnelRepository
             .ConfigureAwait(false);
     }
 
-    public async Task<TunnelEntity?> GetByChannelIdAsync(ulong channelId, bool asNoTracking = true)
-    {
-        var query = context.Tunnels.AsQueryable();
-        if (asNoTracking) query = query.AsNoTracking();
-
-        return await query
-            .FirstOrDefaultAsync(t => t.ChannelAId == channelId || t.ChannelBId == channelId)
-            .ConfigureAwait(false);
-    }
-
     public async Task<List<TunnelEntity>> GetByGuildIdAsync(ulong guildId)
     {
         return await context.Tunnels
             .AsNoTracking()
-            .Where(t => t.GuildAId == guildId || t.GuildBId == guildId)
+            .Include(t => t.Endpoints)
+            .Where(t => t.Endpoints.Any(e => e.GuildId == guildId))
             .OrderBy(t => t.Id)
             .ToListAsync()
             .ConfigureAwait(false);
     }
 
-    public async Task<bool> ExistsForAnyChannelAsync(ulong channelAId, ulong channelBId)
+    public async Task<List<TunnelEntity>> GetByChannelIdAsync(ulong channelId, bool asNoTracking = true)
     {
-        return await context.Tunnels
-            .AnyAsync(t =>
-                t.ChannelAId == channelAId || t.ChannelBId == channelAId ||
-                t.ChannelAId == channelBId || t.ChannelBId == channelBId)
-            .ConfigureAwait(false);
-    }
+        var query = context.Tunnels.Include(t => t.Endpoints).AsQueryable();
+        if (asNoTracking) query = query.AsNoTracking();
 
-    public void Add(TunnelEntity tunnel)
-    {
-        context.Tunnels.Add(tunnel);
-    }
-
-    public void Remove(TunnelEntity tunnel)
-    {
-        context.Tunnels.Remove(tunnel);
-    }
-
-    public void AddMapping(TunnelMessageMappingEntity mapping)
-    {
-        context.TunnelMessageMappings.Add(mapping);
-    }
-
-    public async Task<TunnelMessageMappingEntity?> GetMappingBySourceAsync(int tunnelId, ulong sourceMessageId)
-    {
-        return await context.TunnelMessageMappings
-            .FirstOrDefaultAsync(m => m.TunnelId == tunnelId && m.SourceMessageId == sourceMessageId)
-            .ConfigureAwait(false);
-    }
-
-    public async Task<TunnelMessageMappingEntity?> GetMappingForReplyAsync(int tunnelId, ulong messageId)
-    {
-        return await context.TunnelMessageMappings
-            .AsNoTracking()
-            .FirstOrDefaultAsync(m =>
-                m.TunnelId == tunnelId && (m.SourceMessageId == messageId || m.TargetMessageId == messageId))
-            .ConfigureAwait(false);
-    }
-
-    public async Task<List<TunnelMessageMappingEntity>> GetMappingsBySourceIdsAsync(int tunnelId,
-        IEnumerable<ulong> sourceMessageIds)
-    {
-        var ids = sourceMessageIds.Distinct().ToList();
-        if (ids.Count == 0) return [];
-
-        return await context.TunnelMessageMappings
-            .Where(m => m.TunnelId == tunnelId && ids.Contains(m.SourceMessageId))
+        return await query
+            .Where(t => t.Endpoints.Any(e => e.ChannelId == channelId))
             .ToListAsync()
             .ConfigureAwait(false);
     }
 
-    public void RemoveMapping(TunnelMessageMappingEntity mapping)
+    public async Task<bool> EndpointExistsAsync(int tunnelId, ulong channelId)
     {
-        context.TunnelMessageMappings.Remove(mapping);
+        return await context.TunnelEndpoints
+            .AnyAsync(e => e.TunnelId == tunnelId && e.ChannelId == channelId)
+            .ConfigureAwait(false);
     }
 
-    public void RemoveMappings(IEnumerable<TunnelMessageMappingEntity> mappings)
+    public void Add(TunnelEntity tunnel) => context.Tunnels.Add(tunnel);
+
+    public void Remove(TunnelEntity tunnel) => context.Tunnels.Remove(tunnel);
+
+    public void AddEndpoint(TunnelEndpointEntity endpoint) => context.TunnelEndpoints.Add(endpoint);
+
+    public void RemoveEndpoint(TunnelEndpointEntity endpoint) => context.TunnelEndpoints.Remove(endpoint);
+
+    public void AddMappings(IEnumerable<TunnelMessageMappingEntity> mappings) =>
+        context.TunnelMessageMappings.AddRange(mappings);
+
+    public async Task<List<TunnelMessageMappingEntity>> GetRelayedByOriginAsync(int tunnelId, ulong originMessageId)
     {
-        context.TunnelMessageMappings.RemoveRange(mappings);
+        return await context.TunnelMessageMappings
+            .Where(m => m.TunnelId == tunnelId && m.OriginMessageId == originMessageId && !m.IsOrigin)
+            .ToListAsync()
+            .ConfigureAwait(false);
     }
+
+    public async Task<List<TunnelMessageMappingEntity>> GetGroupByOriginAsync(int tunnelId, ulong originMessageId)
+    {
+        return await context.TunnelMessageMappings
+            .Where(m => m.TunnelId == tunnelId && m.OriginMessageId == originMessageId)
+            .ToListAsync()
+            .ConfigureAwait(false);
+    }
+
+    public async Task<List<TunnelMessageMappingEntity>> GetGroupsByOriginsAsync(int tunnelId,
+        IEnumerable<ulong> originMessageIds)
+    {
+        var ids = originMessageIds.Distinct().ToList();
+        if (ids.Count == 0) return [];
+
+        return await context.TunnelMessageMappings
+            .Where(m => m.TunnelId == tunnelId && ids.Contains(m.OriginMessageId))
+            .ToListAsync()
+            .ConfigureAwait(false);
+    }
+
+    public async Task<List<TunnelMessageMappingEntity>> GetGroupByAnyMessageIdAsync(int tunnelId, ulong messageId)
+    {
+        var originId = await context.TunnelMessageMappings
+            .AsNoTracking()
+            .Where(m => m.TunnelId == tunnelId && m.MessageId == messageId)
+            .Select(m => (ulong?)m.OriginMessageId)
+            .FirstOrDefaultAsync()
+            .ConfigureAwait(false);
+
+        if (!originId.HasValue) return [];
+
+        return await context.TunnelMessageMappings
+            .AsNoTracking()
+            .Where(m => m.TunnelId == tunnelId && m.OriginMessageId == originId.Value)
+            .ToListAsync()
+            .ConfigureAwait(false);
+    }
+
+    public void RemoveMapping(TunnelMessageMappingEntity mapping) =>
+        context.TunnelMessageMappings.Remove(mapping);
+
+    public void RemoveMappings(IEnumerable<TunnelMessageMappingEntity> mappings) =>
+        context.TunnelMessageMappings.RemoveRange(mappings);
 
     public async Task<int> DeleteOldMappingsAsync(DateTime cutoffUtc)
     {

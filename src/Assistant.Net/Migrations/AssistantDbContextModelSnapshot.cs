@@ -457,6 +457,56 @@ namespace Assistant.Net.Migrations
                     b.ToTable("Tracks");
                 });
 
+            modelBuilder.Entity("Assistant.Net.Data.Entities.TunnelEndpointEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AddedByUserId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<decimal>("ChannelId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<string>("DisabledReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<decimal>("GuildId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("ParentChannelId")
+                        .HasColumnType("numeric(20,0)");
+
+                    b.Property<int>("TunnelId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AddedByUserId");
+
+                    b.HasIndex("ChannelId");
+
+                    b.HasIndex("GuildId");
+
+                    b.HasIndex("TunnelId", "ChannelId")
+                        .IsUnique();
+
+                    b.ToTable("TunnelEndpoints");
+                });
+
             modelBuilder.Entity("Assistant.Net.Data.Entities.TunnelEntity", b =>
                 {
                     b.Property<int>("Id")
@@ -465,46 +515,25 @@ namespace Assistant.Net.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<decimal>("ChannelAId")
-                        .HasColumnType("numeric(20,0)");
-
-                    b.Property<decimal>("ChannelBId")
-                        .HasColumnType("numeric(20,0)");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("CreatedByUserId")
                         .HasColumnType("numeric(20,0)");
 
-                    b.Property<int>("Direction")
-                        .HasColumnType("integer");
-
-                    b.Property<decimal>("GuildAId")
-                        .HasColumnType("numeric(20,0)");
-
-                    b.Property<decimal>("GuildBId")
-                        .HasColumnType("numeric(20,0)");
-
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<bool>("SyncBotMessages")
                         .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ChannelAId")
-                        .IsUnique();
-
-                    b.HasIndex("ChannelBId")
-                        .IsUnique();
-
                     b.HasIndex("CreatedByUserId");
-
-                    b.HasIndex("GuildAId");
-
-                    b.HasIndex("GuildBId");
 
                     b.ToTable("Tunnels");
                 });
@@ -517,19 +546,22 @@ namespace Assistant.Net.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<decimal>("ChannelId")
+                        .HasColumnType("numeric(20,0)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<decimal>("SourceChannelId")
+                    b.Property<decimal>("GuildId")
                         .HasColumnType("numeric(20,0)");
 
-                    b.Property<decimal>("SourceMessageId")
+                    b.Property<bool>("IsOrigin")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("MessageId")
                         .HasColumnType("numeric(20,0)");
 
-                    b.Property<decimal>("TargetChannelId")
-                        .HasColumnType("numeric(20,0)");
-
-                    b.Property<decimal>("TargetMessageId")
+                    b.Property<decimal>("OriginMessageId")
                         .HasColumnType("numeric(20,0)");
 
                     b.Property<int>("TunnelId")
@@ -539,9 +571,9 @@ namespace Assistant.Net.Migrations
 
                     b.HasIndex("CreatedAt");
 
-                    b.HasIndex("TargetMessageId");
+                    b.HasIndex("TunnelId", "MessageId");
 
-                    b.HasIndex("TunnelId", "SourceMessageId");
+                    b.HasIndex("TunnelId", "OriginMessageId");
 
                     b.ToTable("TunnelMessageMappings");
                 });
@@ -766,6 +798,33 @@ namespace Assistant.Net.Migrations
                     b.Navigation("Guild");
                 });
 
+            modelBuilder.Entity("Assistant.Net.Data.Entities.TunnelEndpointEntity", b =>
+                {
+                    b.HasOne("Assistant.Net.Data.Entities.UserEntity", "AddedByUser")
+                        .WithMany()
+                        .HasForeignKey("AddedByUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Assistant.Net.Data.Entities.GuildEntity", "Guild")
+                        .WithMany()
+                        .HasForeignKey("GuildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Assistant.Net.Data.Entities.TunnelEntity", "Tunnel")
+                        .WithMany("Endpoints")
+                        .HasForeignKey("TunnelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AddedByUser");
+
+                    b.Navigation("Guild");
+
+                    b.Navigation("Tunnel");
+                });
+
             modelBuilder.Entity("Assistant.Net.Data.Entities.TunnelEntity", b =>
                 {
                     b.HasOne("Assistant.Net.Data.Entities.UserEntity", "CreatedByUser")
@@ -774,23 +833,7 @@ namespace Assistant.Net.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Assistant.Net.Data.Entities.GuildEntity", "GuildA")
-                        .WithMany()
-                        .HasForeignKey("GuildAId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Assistant.Net.Data.Entities.GuildEntity", "GuildB")
-                        .WithMany()
-                        .HasForeignKey("GuildBId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.Navigation("CreatedByUser");
-
-                    b.Navigation("GuildA");
-
-                    b.Navigation("GuildB");
                 });
 
             modelBuilder.Entity("Assistant.Net.Data.Entities.TunnelMessageMappingEntity", b =>
@@ -812,6 +855,11 @@ namespace Assistant.Net.Migrations
             modelBuilder.Entity("Assistant.Net.Data.Entities.StarredMessageEntity", b =>
                 {
                     b.Navigation("Votes");
+                });
+
+            modelBuilder.Entity("Assistant.Net.Data.Entities.TunnelEntity", b =>
+                {
+                    b.Navigation("Endpoints");
                 });
 #pragma warning restore 612, 618
         }

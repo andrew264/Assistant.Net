@@ -1,5 +1,6 @@
+using System.Text;
 using Assistant.Net.Data.Entities;
-using Assistant.Net.Data.Enums;
+using Assistant.Net.Services.Features;
 using Discord;
 using Discord.WebSocket;
 
@@ -9,13 +10,46 @@ public static class TunnelUiBuilder
 {
     public const string IdSelect = "tunnel:dash:select";
     public const string IdBack = "tunnel:dash:back";
+    public const string IdEndpointSelect = "tunnel:dash:ep_select";
+    public const string IdEndpointToggle = "tunnel:dash:ep_toggle";
+    public const string IdEndpointMode = "tunnel:dash:ep_mode";
+    public const string IdEndpointLeave = "tunnel:dash:ep_leave";
+    public const string IdGenerateInvite = "tunnel:dash:invite";
+    public const string IdRenameOpen = "tunnel:dash:rename";
+    public const string IdRenameModal = "tunnel:modal:rename";
     public const string IdToggleEnabled = "tunnel:dash:toggle";
-    public const string IdCycleDirection = "tunnel:dash:dir";
-    public const string IdSwapEndpoints = "tunnel:dash:swap";
     public const string IdToggleBots = "tunnel:dash:bots";
     public const string IdDeleteAsk = "tunnel:dash:del_ask";
     public const string IdDeleteConfirm = "tunnel:dash:del_confirm";
     public const string IdDeleteCancel = "tunnel:dash:del_cancel";
+
+    public static MessageComponent BuildPairingStarted(PendingTunnelInvite invite, SocketGuildChannel sourceChannel)
+    {
+        var title = invite.ExistingTunnelId.HasValue
+            ? $"# Tunnel #{invite.ExistingTunnelId.Value} Invite"
+            : "# Tunnel Pairing Started";
+
+        var info = new StringBuilder();
+        info.AppendLine($"**Pairing Code:** `{invite.Code}`");
+        if (!string.IsNullOrWhiteSpace(invite.Name))
+            info.AppendLine($"**Name:** {invite.Name}");
+        info.AppendLine(
+            $"**Source Channel:** {MentionUtils.MentionChannel(sourceChannel.Id)} (**{sourceChannel.Guild.Name}**)");
+        if (!invite.ExistingTunnelId.HasValue)
+        {
+            info.AppendLine($"**Source Mode:** {TunnelConfigService.FormatMode(invite.SourceMode)}");
+            info.AppendLine($"**Sync Bot Messages:** {(invite.SyncBotMessages ? "Enabled" : "Disabled")}");
+        }
+
+        var container = new ContainerBuilder()
+            .WithTextDisplay(new TextDisplayBuilder(title))
+            .WithTextDisplay(new TextDisplayBuilder(
+                $"Run `/tunnel link code:{invite.Code}` in any destination channel or thread within **5 minutes**.@"))
+            .WithSeparator()
+            .WithTextDisplay(new TextDisplayBuilder(info.ToString().TrimEnd()));
+
+        return new ComponentBuilderV2().WithContainer(container).Build();
+    }
 
     public static MessageComponent BuildDashboard(
         List<TunnelEntity> tunnels,
@@ -23,14 +57,15 @@ public static class TunnelUiBuilder
         ulong currentGuildId)
     {
         var container = new ContainerBuilder()
-            .WithTextDisplay(new TextDisplayBuilder("# 🚇 Channel Tunnels"))
-            .WithTextDisplay(new TextDisplayBuilder("Cross-server channel synchronization settings."))
+            .WithTextDisplay(new TextDisplayBuilder("# Channel Tunnels"))
+            .WithTextDisplay(new TextDisplayBuilder("Channel synchronization settings."))
             .WithSeparator();
 
         if (tunnels.Count == 0)
         {
             container.WithTextDisplay(new TextDisplayBuilder(
-                "No tunnels configured in this server.\nUse `/tunnel open` in one channel and `/tunnel link` in another to create one."));
+                "No manageable tunnels found in this server.\n" +
+                "Use `/tunnel open` in one channel and `/tunnel link` in another to create one."));
             return new ComponentBuilderV2().WithContainer(container).Build();
         }
 
@@ -38,22 +73,19 @@ public static class TunnelUiBuilder
 
         foreach (var tunnel in tunnels.Take(25))
         {
-            var (labelA, labelB) = ResolveChannelLabels(tunnel, client);
-            var dirArrow = tunnel.Direction == TunnelDirection.TwoWay ? "↔️" : "➡️";
-            var statusEmoji = tunnel.IsEnabled ? "🟢" : "⏸️";
+            var title = FormatTunnelTitle(tunnel);
+            var status = tunnel.IsEnabled ? "Active" : "Paused";
+            var channelSummary = BuildEndpointSummary(tunnel, client, currentGuildId);
 
             container.WithTextDisplay(new TextDisplayBuilder(
-                $"{statusEmoji} **Tunnel `{tunnel.Id}`:** {labelA} {dirArrow} {labelB}\n" +
-                $"└ Direction: `{FormatDirection(tunnel.Direction)}` • Bots: `{(tunnel.SyncBotMessages ? "On" : "Off")}`"));
-
-            var remoteGuildId = tunnel.GuildAId == currentGuildId ? tunnel.GuildBId : tunnel.GuildAId;
-            var remoteGuildName = client.GetGuild(remoteGuildId)?.Name ?? $"Guild {remoteGuildId}";
+                $"**{title}** [{status}] ({tunnel.Endpoints.Count} channels)\n" +
+                $"- {channelSummary}\n" +
+                $"- Bot Sync: `{(tunnel.SyncBotMessages ? "On" : "Off")}`"));
 
             options.Add(new SelectMenuOptionBuilder()
-                .WithLabel($"Tunnel #{tunnel.Id} ↔ {remoteGuildName}".Truncate(100))
+                .WithLabel(title.Truncate(100))
                 .WithValue(tunnel.Id.ToString())
-                .WithDescription($"{FormatDirection(tunnel.Direction)} • {(tunnel.IsEnabled ? "Active" : "Paused")}")
-                .WithEmote(new Emoji("🚇")));
+                .WithDescription($"{tunnel.Endpoints.Count} channels | {status}"));
         }
 
         container.WithSeparator();
@@ -69,89 +101,151 @@ public static class TunnelUiBuilder
     public static MessageComponent BuildTunnelDetail(
         TunnelEntity tunnel,
         DiscordSocketClient client,
+        ulong currentGuildId,
+        List<TunnelEndpointEntity> localManageableEndpoints,
+        int selectedEndpointId,
+        bool canCloseTunnel,
         bool confirmDelete = false,
         string? statusMessage = null)
     {
-        var (labelA, labelB) = ResolveChannelLabels(tunnel, client);
-        var dirArrow = tunnel.Direction == TunnelDirection.TwoWay ? "↔️" : "➡️";
+        var selectedEndpoint = localManageableEndpoints.FirstOrDefault(e => e.Id == selectedEndpointId)
+                               ?? localManageableEndpoints.FirstOrDefault();
 
-        var container = new ContainerBuilder();
-        if (confirmDelete)
-            container.WithAccentColor(Color.Red);
-        else
-            container.WithAccentColor(tunnel.IsEnabled ? Color.Green : Color.Orange);
-
-        container.WithTextDisplay(new TextDisplayBuilder($"# 🚇 Tunnel `{tunnel.Id}`"));
-        container.WithTextDisplay(new TextDisplayBuilder($"{labelA} {dirArrow} {labelB}"));
+        var container = new ContainerBuilder()
+            .WithTextDisplay(new TextDisplayBuilder($"# {FormatTunnelTitle(tunnel)}"));
 
         if (!string.IsNullOrWhiteSpace(statusMessage))
             container.WithTextDisplay(new TextDisplayBuilder($"*{statusMessage}*"));
 
-        container.WithSeparator();
-        container.WithTextDisplay(new TextDisplayBuilder(
-            $"**Status:** {(tunnel.IsEnabled ? "🟢 Active" : "⏸️ Paused")}\n" +
-            $"**Direction:** {FormatDirection(tunnel.Direction)}\n" +
-            $"**Sync Bot Messages:** {(tunnel.SyncBotMessages ? "✅ Enabled" : "❌ Disabled")}\n" +
-            $"**Created:** {tunnel.CreatedAt.GetRelativeTime()} by <@{tunnel.CreatedByUserId}>"));
+        var originTagStatus = tunnel.Endpoints.Count > 2 ? "Active (>2 channels)" : "Off (2 channels)";
+        container
+            .WithSeparator()
+            .WithTextDisplay(new TextDisplayBuilder(
+                $"**Status:** {(tunnel.IsEnabled ? "Active" : "Paused")}\n" +
+                $"**Sync Bot Messages:** {(tunnel.SyncBotMessages ? "Enabled" : "Disabled")}\n" +
+                $"**Origin Tags:** {originTagStatus}\n" +
+                $"**Created:** {tunnel.CreatedAt.GetRelativeTime()} by <@{tunnel.CreatedByUserId}>"))
+            .WithSeparator();
 
+        var endpointsSb = new StringBuilder();
+        endpointsSb.AppendLine($"**Connected Channels ({tunnel.Endpoints.Count}):**");
+        foreach (var ep in tunnel.Endpoints.OrderBy(e => e.JoinedAt))
+        {
+            var label = ResolveEndpointLabel(ep, client, currentGuildId);
+            var mode = TunnelConfigService.FormatMode(ep.Mode);
+            var state = ep.IsEnabled
+                ? "Active"
+                : string.IsNullOrWhiteSpace(ep.DisabledReason)
+                    ? "Paused"
+                    : $"Paused ({ep.DisabledReason})";
+            var marker = selectedEndpoint?.Id == ep.Id ? " *(selected)*" : "";
+            endpointsSb.AppendLine($"- {label} — {mode} | {state}{marker}");
+        }
+
+        container.WithTextDisplay(new TextDisplayBuilder(endpointsSb.ToString().TrimEnd()));
         container.WithSeparator();
 
         if (confirmDelete)
         {
             container.WithTextDisplay(new TextDisplayBuilder(
-                "⚠️ **Are you sure you want to close this tunnel?** Message history already relayed will remain, but syncing will stop permanently."));
+                "**Are you sure you want to close this tunnel?**"));
             container.WithActionRow(new ActionRowBuilder()
                 .WithButton("Yes, Close Tunnel", $"{IdDeleteConfirm}:{tunnel.Id}", ButtonStyle.Danger)
                 .WithButton("Cancel", $"{IdDeleteCancel}:{tunnel.Id}", ButtonStyle.Secondary));
             return new ComponentBuilderV2().WithContainer(container).Build();
         }
 
-        var row1 = new ActionRowBuilder()
-            .WithButton(
-                tunnel.IsEnabled ? "Pause" : "Resume",
-                $"{IdToggleEnabled}:{tunnel.Id}",
-                tunnel.IsEnabled ? ButtonStyle.Secondary : ButtonStyle.Success,
-                new Emoji(tunnel.IsEnabled ? "⏸️" : "▶️"))
-            .WithButton(
-                tunnel.Direction == TunnelDirection.TwoWay ? "Set One-Way" : "Set Two-Way",
-                $"{IdCycleDirection}:{tunnel.Id}",
-                ButtonStyle.Primary,
-                new Emoji(tunnel.Direction == TunnelDirection.TwoWay ? "➡️" : "🔄"));
+        if (localManageableEndpoints.Count > 1 && selectedEndpoint != null)
+        {
+            var epOptions = localManageableEndpoints.Take(25).Select(ep =>
+            {
+                var chName = ResolveShortChannelName(ep, client);
+                return new SelectMenuOptionBuilder()
+                    .WithLabel($"#{chName}".Truncate(100))
+                    .WithValue(ep.Id.ToString())
+                    .WithDescription(
+                        $"{TunnelConfigService.FormatMode(ep.Mode)} | {(ep.IsEnabled ? "Active" : "Paused")}")
+                    .WithDefault(ep.Id == selectedEndpoint.Id);
+            }).ToList();
 
-        if (tunnel.Direction == TunnelDirection.OneWay)
-            row1.WithButton("Swap Source/Dest", $"{IdSwapEndpoints}:{tunnel.Id}", ButtonStyle.Secondary,
-                new Emoji("🔁"));
+            container.WithActionRow(new ActionRowBuilder()
+                .WithSelectMenu(new SelectMenuBuilder()
+                    .WithCustomId($"{IdEndpointSelect}:{tunnel.Id}")
+                    .WithPlaceholder("Select a local channel to configure...")
+                    .WithOptions(epOptions)));
+        }
 
-        row1.WithButton(
-            tunnel.SyncBotMessages ? "Disable Bot Sync" : "Enable Bot Sync",
-            $"{IdToggleBots}:{tunnel.Id}",
-            ButtonStyle.Secondary,
-            new Emoji("🤖"));
-
-        container.WithActionRow(row1);
+        if (selectedEndpoint != null)
+        {
+            var chName = ResolveShortChannelName(selectedEndpoint, client).Truncate(20);
+            container.WithActionRow(new ActionRowBuilder()
+                .WithButton(
+                    selectedEndpoint.IsEnabled ? $"Pause #{chName}" : $"Resume #{chName}",
+                    $"{IdEndpointToggle}:{tunnel.Id}:{selectedEndpoint.Id}",
+                    selectedEndpoint.IsEnabled ? ButtonStyle.Secondary : ButtonStyle.Success)
+                .WithButton(
+                    $"Mode: {TunnelConfigService.FormatMode(selectedEndpoint.Mode)}",
+                    $"{IdEndpointMode}:{tunnel.Id}:{selectedEndpoint.Id}")
+                .WithButton(
+                    "Leave Tunnel",
+                    $"{IdEndpointLeave}:{tunnel.Id}:{selectedEndpoint.Id}",
+                    ButtonStyle.Danger));
+        }
 
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Back to List", IdBack, ButtonStyle.Secondary, new Emoji("◀️"))
-            .WithButton("Close Tunnel", $"{IdDeleteAsk}:{tunnel.Id}", ButtonStyle.Danger, new Emoji("🗑️")));
+            .WithButton("Generate Invite", $"{IdGenerateInvite}:{tunnel.Id}")
+            .WithButton("Rename", $"{IdRenameOpen}:{tunnel.Id}", ButtonStyle.Secondary)
+            .WithButton(
+                tunnel.IsEnabled ? "Pause Tunnel" : "Resume Tunnel",
+                $"{IdToggleEnabled}:{tunnel.Id}",
+                tunnel.IsEnabled ? ButtonStyle.Secondary : ButtonStyle.Success)
+            .WithButton(
+                tunnel.SyncBotMessages ? "Disable Bot Sync" : "Enable Bot Sync",
+                $"{IdToggleBots}:{tunnel.Id}",
+                ButtonStyle.Secondary));
+
+        var navRow = new ActionRowBuilder()
+            .WithButton("Back to List", IdBack, ButtonStyle.Secondary);
+
+        if (canCloseTunnel)
+            navRow.WithButton("Close Tunnel", $"{IdDeleteAsk}:{tunnel.Id}", ButtonStyle.Danger);
+
+        container.WithActionRow(navRow);
 
         return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
-    private static (string LabelA, string LabelB) ResolveChannelLabels(TunnelEntity tunnel, DiscordSocketClient client)
+    private static string FormatTunnelTitle(TunnelEntity tunnel) =>
+        string.IsNullOrWhiteSpace(tunnel.Name)
+            ? $"Tunnel #{tunnel.Id}"
+            : $"{tunnel.Name} (#{tunnel.Id})";
+
+    private static string BuildEndpointSummary(TunnelEntity tunnel, DiscordSocketClient client, ulong currentGuildId)
     {
-        var guildAName = client.GetGuild(tunnel.GuildAId)?.Name ?? $"Guild {tunnel.GuildAId}";
-        var guildBName = client.GetGuild(tunnel.GuildBId)?.Name ?? $"Guild {tunnel.GuildBId}";
+        var labels = tunnel.Endpoints
+            .OrderBy(e => e.JoinedAt)
+            .Take(4)
+            .Select(e => ResolveEndpointLabel(e, client, currentGuildId))
+            .ToList();
 
-        var channelAName = (client.GetChannel(tunnel.ChannelAId) as ITextChannel)?.Name ?? tunnel.ChannelAId.ToString();
-        var channelBName = (client.GetChannel(tunnel.ChannelBId) as ITextChannel)?.Name ?? tunnel.ChannelBId.ToString();
+        var summary = string.Join(", ", labels);
+        if (tunnel.Endpoints.Count > 4)
+            summary += $" +{tunnel.Endpoints.Count - 4} more";
 
-        return ($"`#{channelAName}` (**{guildAName}**)", $"`#{channelBName}` (**{guildBName}**)");
+        return summary;
     }
 
-    private static string FormatDirection(TunnelDirection direction) => direction switch
+    private static string ResolveEndpointLabel(TunnelEndpointEntity endpoint, DiscordSocketClient client,
+        ulong currentGuildId)
     {
-        TunnelDirection.OneWay => "One-Way (A → B)",
-        TunnelDirection.TwoWay => "Two-Way (A ↔ B)",
-        _ => direction.ToString()
-    };
+        var channelName = ResolveShortChannelName(endpoint, client);
+        if (endpoint.GuildId == currentGuildId)
+            return $"`#{channelName}`";
+
+        var guildName = client.GetGuild(endpoint.GuildId)?.Name ?? $"Guild {endpoint.GuildId}";
+        return $"`#{channelName}` (**{guildName}**)";
+    }
+
+    private static string ResolveShortChannelName(TunnelEndpointEntity endpoint, DiscordSocketClient client) =>
+        (client.GetChannel(endpoint.ChannelId) as SocketGuildChannel)?.Name ?? endpoint.ChannelId.ToString();
 }
