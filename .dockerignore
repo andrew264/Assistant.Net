@@ -1,0 +1,9 @@
+**
+!src/
+!src/Assistant.Net/
+!src/Assistant.Net/**
+src/Assistant.Net/bin/
+src/Assistant.Net/obj/
+src/Assistant.Net/logs/
+src/Assistant.Net/appsettings.*.json
+src/Assistant.Net/Resources/*.json

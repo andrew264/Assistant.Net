@@ -6,6 +6,8 @@ riderModule.iml
 
 # configs
 appsettings.*.json
+/.env
+/deploy/
 
 # ide
 .idea/

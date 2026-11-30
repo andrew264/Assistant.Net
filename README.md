@@ -121,7 +121,7 @@ set up:
 
 ## Technology Stack
 
-* **Framework:** .NET 10
+* **Framework:** .NET 11
 * **Discord API Wrapper:** [Discord.Net](https://github.com/discord-net/Discord.Net)
 * **Music:** [Lavalink](https://github.com/lavalink-devs/Lavalink)
 * **Database:** [PostgreSQL](https://www.postgresql.org/)

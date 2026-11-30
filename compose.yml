@@ -1,0 +1,121 @@
+name: assistant
+
+services:
+  assistant:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      lavalink:
+        condition: service_healthy
+    env_file:
+      - path: ./deploy/assistant.env
+        required: false
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      Discord__Token: ${DISCORD_TOKEN:?Set DISCORD_TOKEN in .env}
+      Database__ConnectionString: "Host=postgres;Database=postgres;Username=postgres;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      Lavalink__Nodes__0__Uri: http://lavalink:2333
+      Lavalink__Nodes__0__Password: ${LAVALINK_PASSWORD:?Set LAVALINK_PASSWORD in .env}
+      Lavalink__Nodes__0__Name: "${LAVALINK_NODE_NAME:-PrimaryNode}"
+      Discord__Prefix: "${DISCORD_PREFIX:-!}"
+      Discord__OwnerId: "${DISCORD_OWNER_ID:-0}"
+      Discord__HomeGuildId: "${DISCORD_HOME_GUILD_ID:-0}"
+      Discord__DmRecipientsCategory: "${DISCORD_DM_RECIPIENTS_CATEGORY:-0}"
+      ExternalApis__GeniusToken: "${GENIUS_TOKEN:-}"
+      Reddit__ClientId: "${REDDIT_CLIENT_ID:-}"
+      Reddit__ClientSecret: "${REDDIT_CLIENT_SECRET:-}"
+      Reddit__Username: "${REDDIT_USERNAME:-}"
+      Reddit__Password: "${REDDIT_PASSWORD:-}"
+      Music__DefaultVolume: "${MUSIC_DEFAULT_VOLUME:-1.0}"
+      Music__MaxPlayerVolumePercent: "${MUSIC_MAX_PLAYER_VOLUME_PERCENT:-200}"
+      Music__TitleSimilarityCutoff: "${MUSIC_TITLE_SIMILARITY_CUTOFF:-0.4}"
+      Serilog__MinimumLevel__Default: "${SERILOG_LEVEL:-Information}"
+      Serilog__MinimumLevel__Override__Microsoft: "${SERILOG_MICROSOFT_LEVEL:-Warning}"
+      Serilog__MinimumLevel__Override__System: "${SERILOG_SYSTEM_LEVEL:-Warning}"
+      Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore: "${SERILOG_EF_CORE_LEVEL:-Warning}"
+      Serilog__MinimumLevel__Override__Assistant.Net.Services.Core.DiscordBotService: Information
+      # Optional array entries pass through only when defined in .env.
+      Discord__TestGuilds__0:
+      Reddit__MemeSubreddits__0:
+      Reddit__MemeSubreddits__1:
+      Reddit__MemeSubreddits__2:
+      Reddit__MemeSubreddits__3:
+      Reddit__MemeSubreddits__4:
+      Reddit__MemeSubreddits__5:
+      Reddit__MemeSubreddits__6:
+      Reddit__NsfwSubreddits__0:
+      Reddit__NsfwSubreddits__1:
+      Reddit__NsfwSubreddits__2:
+      Reddit__NsfwSubreddits__3:
+      Reddit__NsfwSubreddits__4:
+      Reddit__NsfwSubreddits__5:
+      Reddit__NsfwSubreddits__6:
+      Reddit__NsfwSubreddits__7:
+      Reddit__NsfwSubreddits__8:
+      Reddit__NsfwSubreddits__9:
+      Reddit__NsfwSubreddits__10:
+      Reddit__NsfwSubreddits__11:
+    volumes:
+      - type: bind
+        source: ${ASSISTANT_RESOURCES_DIR:-./src/Assistant.Net/Resources}
+        target: /app/Resources
+        read_only: true
+        bind:
+          create_host_path: false
+
+  postgres:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  lavalink:
+    image: ghcr.io/lavalink-devs/lavalink:master-alpine
+    restart: unless-stopped
+    depends_on:
+      webpo-generator:
+        condition: service_started
+    environment:
+      SERVER_PORT: "2333"
+      LAVALINK_SERVER_PASSWORD: ${LAVALINK_PASSWORD:?Set LAVALINK_PASSWORD in .env}
+    volumes:
+      - type: bind
+        source: ${LAVALINK_CONFIG:-./deploy/application.yml}
+        target: /opt/Lavalink/application.yml
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [ 'CMD-SHELL', 'wget -q -O /dev/null --header="Authorization: $$LAVALINK_SERVER_PASSWORD" http://127.0.0.1:2333/version' ]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  webpo-generator:
+    image: ghcr.io/ashton318/webpo-generator:latest
+    restart: unless-stopped
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      API_TOKEN: ${WEBPO_API_TOKEN:-}
+      NODE_ENV: production
+      WORKERS: "${WEBPO_WORKERS:-1}"
+      CACHE_SIZE: "${WEBPO_CACHE_SIZE:-100}"
+      CACHE_TTL: "${WEBPO_CACHE_TTL:-300000}"
+      VISITOR_TTL: "${WEBPO_VISITOR_TTL:-36000000}"
+      QUEUE_SIZE: "${WEBPO_QUEUE_SIZE:-32}"
+      MAX_PENDING_REQUESTS: "${WEBPO_MAX_PENDING_REQUESTS:-256}"
+      REQUEST_TIMEOUT: "${WEBPO_REQUEST_TIMEOUT:-30000}"
+
+volumes:
+  postgres-data:
