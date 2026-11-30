@@ -14,8 +14,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Assistant.Net.Migrations;
 
 [DbContext(typeof(AssistantDbContext))]
-[Migration("20261122152532_InitialCreate")]
-partial class _20261122152532_InitialCreate
+[Migration("20261130125051_InitialCreate")]
+partial class _20261130125051_InitialCreate
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -28,6 +28,21 @@ partial class _20261122152532_InitialCreate
         NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "game_type", new[] { "tic_tac_toe", "rps", "hand_cricket" });
         NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Assistant.Net.Data.Entities.BotSettingsEntity", b =>
+            {
+                b.Property<string>("Key")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Value")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.HasKey("Key");
+
+                b.ToTable("BotSettings");
+            });
 
         modelBuilder.Entity("Assistant.Net.Data.Entities.DmRelayMappingEntity", b =>
             {

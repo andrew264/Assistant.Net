@@ -14,6 +14,8 @@ public class UnitOfWork(AssistantDbContext context) : IUnitOfWork
     public IDmRelayRepository DmRelay => field ??= new DmRelayRepository(context);
     public ITunnelRepository Tunnels => field ??= new TunnelRepository(context);
 
+    public IBotSettingsRepository BotSettings => field ??= new BotSettingsRepository(context);
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 

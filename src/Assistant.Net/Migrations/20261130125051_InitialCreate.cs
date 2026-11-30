@@ -9,7 +9,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Assistant.Net.Migrations;
 
 /// <inheritdoc />
-public partial class _20261122152532_InitialCreate : Migration
+public partial class _20261130125051_InitialCreate : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -17,6 +17,18 @@ public partial class _20261122152532_InitialCreate : Migration
         migrationBuilder.AlterDatabase()
             .Annotation("Npgsql:Enum:game_type", "tic_tac_toe,rps,hand_cricket")
             .Annotation("Npgsql:PostgresExtension:pg_trgm", ",,");
+
+        migrationBuilder.CreateTable(
+            name: "BotSettings",
+            columns: table => new
+            {
+                Key = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                Value = table.Column<string>(type: "jsonb", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_BotSettings", x => x.Key);
+            });
 
         migrationBuilder.CreateTable(
             name: "DmRelayMappings",
@@ -363,6 +375,9 @@ public partial class _20261122152532_InitialCreate : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropTable(
+            name: "BotSettings");
+
         migrationBuilder.DropTable(
             name: "DmRelayMappings");
 

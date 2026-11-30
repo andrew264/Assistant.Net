@@ -88,7 +88,7 @@ builder.Services.AddPooledDbContextFactory<AssistantDbContext>((provider, option
     var dbOptions = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
     options.UseNpgsql(dbOptions.ConnectionString, npgsql =>
     {
-        npgsql.SetPostgresVersion(18, 0);
+        npgsql.SetPostgresVersion(19, 0);
         npgsql.MapEnum<GameType>();
     });
 });
@@ -147,6 +147,7 @@ builder.Services.AddHostedService<GameTimeoutSweeperService>();
 builder.Services.AddSingleton<PollService>();
 builder.Services.AddSingleton<StarboardConfigService>();
 builder.Services.AddSingleton<LoggingConfigService>();
+builder.Services.AddSingleton<BotSettingsService>();
 builder.Services.AddSingleton<TunnelConfigService>();
 builder.Services.AddSingleton<ReminderService>();
 builder.Services.AddSingleton<WebhookService>();

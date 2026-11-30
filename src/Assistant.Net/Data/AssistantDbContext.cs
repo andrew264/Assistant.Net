@@ -19,11 +19,19 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
     public DbSet<TunnelEntity> Tunnels { get; set; }
     public DbSet<TunnelMessageMappingEntity> TunnelMessageMappings { get; set; }
 
+    public DbSet<BotSettingsEntity> BotSettings { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasPostgresExtension("pg_trgm");
         modelBuilder.HasPostgresEnum<GameType>();
+
+        modelBuilder.Entity<BotSettingsEntity>(e =>
+        {
+            e.Property(x => x.Key).HasConversion<string>().HasMaxLength(100);
+            e.Property(x => x.Value).HasColumnType("jsonb");
+        });
 
         modelBuilder.Entity<UserEntity>(e => e.HasIndex(x => x.DmRelayChannelId).IsUnique()
             .HasFilter("\"DmRelayChannelId\" IS NOT NULL"));

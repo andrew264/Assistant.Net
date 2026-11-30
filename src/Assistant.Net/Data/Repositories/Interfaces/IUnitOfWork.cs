@@ -12,5 +12,7 @@ public interface IUnitOfWork : IAsyncDisposable, IDisposable
     IDmRelayRepository DmRelay { get; }
     ITunnelRepository Tunnels { get; }
 
+    IBotSettingsRepository BotSettings { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

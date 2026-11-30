@@ -18,7 +18,7 @@ partial class AssistantDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261122152532_InitialCreate";
+    public override string LastMigrationId => "20261130125051_InitialCreate";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -30,6 +30,21 @@ partial class AssistantDbContextModelSnapshot : ModelSnapshot
         NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "game_type", new[] { "tic_tac_toe", "rps", "hand_cricket" });
         NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Assistant.Net.Data.Entities.BotSettingsEntity", b =>
+            {
+                b.Property<string>("Key")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Value")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.HasKey("Key");
+
+                b.ToTable("BotSettings");
+            });
 
         modelBuilder.Entity("Assistant.Net.Data.Entities.DmRelayMappingEntity", b =>
             {

@@ -38,25 +38,6 @@ services:
       Serilog__MinimumLevel__Override__Assistant.Net.Services.Core.DiscordBotService: Information
       # Optional array entries pass through only when defined in .env.
       Discord__TestGuilds__0:
-      Reddit__MemeSubreddits__0:
-      Reddit__MemeSubreddits__1:
-      Reddit__MemeSubreddits__2:
-      Reddit__MemeSubreddits__3:
-      Reddit__MemeSubreddits__4:
-      Reddit__MemeSubreddits__5:
-      Reddit__MemeSubreddits__6:
-      Reddit__NsfwSubreddits__0:
-      Reddit__NsfwSubreddits__1:
-      Reddit__NsfwSubreddits__2:
-      Reddit__NsfwSubreddits__3:
-      Reddit__NsfwSubreddits__4:
-      Reddit__NsfwSubreddits__5:
-      Reddit__NsfwSubreddits__6:
-      Reddit__NsfwSubreddits__7:
-      Reddit__NsfwSubreddits__8:
-      Reddit__NsfwSubreddits__9:
-      Reddit__NsfwSubreddits__10:
-      Reddit__NsfwSubreddits__11:
     volumes:
       - type: bind
         source: ${ASSISTANT_RESOURCES_DIR:-./src/Assistant.Net/Resources}

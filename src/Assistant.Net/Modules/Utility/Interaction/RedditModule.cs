@@ -1,5 +1,7 @@
+using Assistant.Net.Data.Enums;
 using Assistant.Net.Models.Reddit;
 using Assistant.Net.Options;
+using Assistant.Net.Services.Data;
 using Assistant.Net.Services.ExternalApis;
 using Assistant.Net.Utilities;
 using Discord;
@@ -11,6 +13,7 @@ namespace Assistant.Net.Modules.Utility.Interaction;
 
 public class RedditModule(
     RedditService redditService,
+    BotSettingsService botSettingsService,
     IOptions<RedditOptions> redditOptions,
     ILogger<RedditModule> logger)
     : InteractionModuleBase<SocketInteractionContext>
@@ -130,11 +133,11 @@ public class RedditModule(
     {
         await DeferAsync().ConfigureAwait(false);
 
-        var memeSubs = redditOptions.Value.MemeSubreddits;
+        var memeSubs = await botSettingsService.GetSubredditsAsync(BotSettingKey.MemeSubreddits).ConfigureAwait(false);
         if (memeSubs.Count == 0)
         {
             await FollowupAsync("🚫 Meme subreddits are not configured.", ephemeral: true).ConfigureAwait(false);
-            logger.LogWarning("Meme command failed: MemeSubreddits not configured in config.yaml.");
+            logger.LogWarning("Meme command failed: Meme subreddits are not configured.");
             return;
         }
 
@@ -182,11 +185,11 @@ public class RedditModule(
     {
         await DeferAsync().ConfigureAwait(false);
 
-        var nsfwSubs = redditOptions.Value.NsfwSubreddits;
+        var nsfwSubs = await botSettingsService.GetSubredditsAsync(BotSettingKey.NsfwSubreddits).ConfigureAwait(false);
         if (nsfwSubs.Count == 0)
         {
             await FollowupAsync("🚫 NSFW subreddits are not configured.", ephemeral: true).ConfigureAwait(false);
-            logger.LogWarning("NSFW command failed: NsfwSubreddits not configured");
+            logger.LogWarning("NSFW command failed: NSFW subreddits are not configured.");
             return;
         }
 
