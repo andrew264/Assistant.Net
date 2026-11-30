@@ -17,68 +17,37 @@ public class StarboardConfigService(
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(1);
     private readonly ConcurrentQueue<ulong> _cacheKeysQueue = new();
 
-    public async Task<StarboardConfigEntity> GetGuildConfigAsync(ulong guildId)
+    public async Task<StarboardSettings> GetGuildConfigAsync(ulong guildId)
     {
         var cacheKey = $"{CachePrefix}{guildId}";
-
-        if (memoryCache.TryGetValue(cacheKey, out StarboardConfigEntity? cachedConfig) && cachedConfig != null)
-        {
-            logger.LogTrace("Starboard config cache hit for Guild {GuildId}", guildId);
-            return cachedConfig;
-        }
-
-        logger.LogTrace("Starboard config cache miss for Guild {GuildId}", guildId);
-
+        if (memoryCache.TryGetValue(cacheKey, out StarboardSettings? cached) && cached != null) return cached;
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-
-        var config = await uow.Starboard.GetConfigAsync(guildId).ConfigureAwait(false);
-        config ??= new StarboardConfigEntity { GuildId = guildId };
-
-        AddToCache(cacheKey, config);
-
+        var guild = await uow.Guilds.GetAsync(guildId).ConfigureAwait(false);
+        var config = guild?.Starboard ?? new StarboardSettings();
+        AddToCache(guildId, cacheKey, config);
         return config;
     }
 
-    public async Task UpdateConfigAsync(StarboardConfigEntity config)
+    public async Task UpdateConfigAsync(ulong guildId, StarboardSettings config)
     {
         config.UpdatedAt = DateTime.UtcNow;
-
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        await uow.Guilds.EnsureExistsAsync(config.GuildId).ConfigureAwait(false);
-
-        var existing = await uow.Starboard.GetConfigAsync(config.GuildId).ConfigureAwait(false);
-        if (existing == null)
+        var affected = await uow.Guilds.ExecuteUpdateStarboardAsync(guildId, config).ConfigureAwait(false);
+        if (affected == 0)
         {
-            config.CreatedAt = DateTime.UtcNow;
-            uow.Starboard.AddConfig(config);
-        }
-        else
-        {
-            existing.IsEnabled = config.IsEnabled;
-            existing.StarboardChannelId = config.StarboardChannelId;
-            existing.StarEmoji = config.StarEmoji;
-            existing.Threshold = config.Threshold;
-            existing.AllowSelfStar = config.AllowSelfStar;
-            existing.AllowBotMessages = config.AllowBotMessages;
-            existing.IgnoreNsfwChannels = config.IgnoreNsfwChannels;
-            existing.DeleteIfUnStarred = config.DeleteIfUnStarred;
-            existing.LogChannelId = config.LogChannelId;
-            existing.UpdatedAt = config.UpdatedAt;
+            uow.Guilds.Add(new GuildEntity { Id = guildId, Starboard = config });
+            await uow.SaveChangesAsync().ConfigureAwait(false);
         }
 
-        await uow.SaveChangesAsync().ConfigureAwait(false);
-
-        var cacheKey = $"{CachePrefix}{config.GuildId}";
-        AddToCache(cacheKey, config);
-
-        logger.LogInformation("Updated starboard config for Guild {GuildId}", config.GuildId);
+        var cacheKey = $"{CachePrefix}{guildId}";
+        AddToCache(guildId, cacheKey, config);
+        logger.LogInformation("Updated starboard config for Guild {GuildId}", guildId);
     }
 
-    private void AddToCache(string key, StarboardConfigEntity config)
+    private void AddToCache(ulong guildId, string key, StarboardSettings config)
     {
-        memoryCache.Set(key, config);
-        _cacheKeysQueue.Enqueue(config.GuildId);
-
+        memoryCache.Set(key, config, CacheDuration);
+        _cacheKeysQueue.Enqueue(guildId);
         while (_cacheKeysQueue.Count > CacheSize && _cacheKeysQueue.TryDequeue(out var oldestGuildId))
             memoryCache.Remove($"{CachePrefix}{oldestGuildId}");
     }

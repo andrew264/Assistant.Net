@@ -10,18 +10,6 @@ namespace Assistant.Net.Modules.Admin.Interaction;
 public class LoggingInteractionModule(LoggingConfigService configService)
     : InteractionModuleBase<SocketInteractionContext>
 {
-    private async Task<List<LogSettingsEntity>> GetAllConfigsAsync()
-    {
-        var configs = new List<LogSettingsEntity>();
-        foreach (var type in Enum.GetValues<LogType>())
-        {
-            var config = await configService.GetLogConfigAsync(Context.Guild.Id, type).ConfigureAwait(false);
-            configs.Add(config);
-        }
-
-        return configs;
-    }
-
     [ComponentInteraction(LoggingUiBuilder.IdConfigOpen + ":*")]
     [RequireUserPermission(GuildPermission.Administrator)]
     public async Task HandleConfigOpenButton(string typeStr)
@@ -96,16 +84,16 @@ public class LoggingInteractionModule(LoggingConfigService configService)
             return;
         }
 
-        var config = await configService.GetLogConfigAsync(Context.Guild.Id, logType).ConfigureAwait(false);
-
-        config.IsEnabled = modal.IsEnabled;
-        config.ChannelId = newChannelId;
-        config.DeleteDelayMs = newDelayMs;
-
-        await configService.UpdateLogConfigAsync(config).ConfigureAwait(false);
+        var updatedConfig = new LogChannelConfig
+        {
+            IsEnabled = modal.IsEnabled,
+            ChannelId = newChannelId,
+            DeleteDelayMs = newDelayMs
+        };
+        await configService.UpdateLogConfigAsync(Context.Guild.Id, logType, updatedConfig).ConfigureAwait(false);
 
         // Refresh the dashboard message
-        var allConfigs = await GetAllConfigsAsync().ConfigureAwait(false);
+        var allConfigs = await configService.GetAllLogConfigsAsync(Context.Guild.Id).ConfigureAwait(false);
         var components = LoggingUiBuilder.BuildDashboard(allConfigs);
 
         await ModifyOriginalResponseAsync(msg =>

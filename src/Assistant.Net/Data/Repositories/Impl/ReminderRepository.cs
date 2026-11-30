@@ -9,7 +9,8 @@ public class ReminderRepository(AssistantDbContext context) : IReminderRepositor
     public async Task<List<(int Id, DateTime TriggerTime)>> GetActiveReminderScheduleAsync()
     {
         var rows = await context.Reminders
-            .Select(r => new { r.Id, r.TriggerTime })
+            .AsNoTracking()
+            .Select(r => new { r.Id, r.Schedule.TriggerTime })
             .ToListAsync()
             .ConfigureAwait(false);
 
@@ -20,9 +21,9 @@ public class ReminderRepository(AssistantDbContext context) : IReminderRepositor
     {
         return await context.Reminders
             .AsNoTracking()
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters(["ActiveOnly"])
             .Where(r => r.CreatorId == userId || r.TargetUserId == userId)
-            .OrderBy(r => r.TriggerTime)
+            .OrderBy(r => r.Schedule.TriggerTime)
             .ToListAsync()
             .ConfigureAwait(false);
     }
@@ -30,7 +31,7 @@ public class ReminderRepository(AssistantDbContext context) : IReminderRepositor
     public async Task<ReminderEntity?> GetAsync(ulong userId, int reminderId)
     {
         return await context.Reminders
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters(["ActiveOnly"])
             .FirstOrDefaultAsync(r => r.Id == reminderId && (r.CreatorId == userId || r.TargetUserId == userId))
             .ConfigureAwait(false);
     }
@@ -38,7 +39,7 @@ public class ReminderRepository(AssistantDbContext context) : IReminderRepositor
     public async Task<ReminderEntity?> GetByIdAsync(int reminderId)
     {
         return await context.Reminders
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters(["ActiveOnly"])
             .FirstOrDefaultAsync(r => r.Id == reminderId)
             .ConfigureAwait(false);
     }

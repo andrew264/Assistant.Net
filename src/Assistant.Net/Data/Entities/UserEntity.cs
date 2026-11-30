@@ -13,4 +13,5 @@ public class UserEntity
     [MaxLength(4000)] public string? About { get; set; }
 
     public DateTime? LastSeen { get; set; }
+    public ulong? DmRelayChannelId { get; set; }
 }

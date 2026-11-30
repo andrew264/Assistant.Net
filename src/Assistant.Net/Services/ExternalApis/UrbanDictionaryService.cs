@@ -50,7 +50,7 @@ public class UrbanDictionaryService(
             {
                 logger.LogInformation("No Urban Dictionary definitions found for term: {Term}",
                     searchTerm ?? "[Random]");
-                if (!isRandom) memoryCache.Set(cacheKey, new List<UrbanDictionaryEntry>());
+                if (!isRandom) memoryCache.Set(cacheKey, new List<UrbanDictionaryEntry>(), CacheDuration);
                 return [];
             }
 
@@ -60,7 +60,7 @@ public class UrbanDictionaryService(
             {
                 logger.LogDebug("Cache miss for Urban Dictionary term: {Term}. Caching {Count} results.", searchTerm,
                     searchResults.Count);
-                memoryCache.Set(cacheKey, searchResults);
+                memoryCache.Set(cacheKey, searchResults, CacheDuration);
             }
             else
             {

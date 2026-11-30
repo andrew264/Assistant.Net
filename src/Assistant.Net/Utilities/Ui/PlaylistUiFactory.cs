@@ -1,5 +1,6 @@
 using System.Text;
 using Assistant.Net.Data.Entities;
+using Assistant.Net.Models.Music;
 using Discord;
 
 namespace Assistant.Net.Utilities.Ui;
@@ -26,7 +27,7 @@ public static class PlaylistUiFactory
 
     private const int ItemsPerPage = 10;
 
-    public static MessageComponent BuildPlaylistDashboard(List<PlaylistEntity> playlists, ulong userId)
+    public static MessageComponent BuildPlaylistDashboard(List<PlaylistSummary> playlists, ulong userId)
     {
         var container = new ContainerBuilder()
             .WithTextDisplay(new TextDisplayBuilder("# Playlists"))
@@ -40,7 +41,7 @@ public static class PlaylistUiFactory
             .Select(p => new SelectMenuOptionBuilder()
                 .WithLabel(p.Name.Truncate(100))
                 .WithValue(p.Id.ToString())
-                .WithDescription($"{p.Items.Count} songs • {p.CreatedAt:MMM dd, yyyy}")
+                .WithDescription($"{p.SongCount} songs • {p.CreatedAt:MMM dd, yyyy}")
                 .WithEmote(new Emoji("💿")))
             .ToList();
 

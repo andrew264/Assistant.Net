@@ -8,15 +8,11 @@ public class PlaylistEntity
 {
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-    public int Id { get; set; }
+    public long Id { get; set; }
 
     public ulong UserId { get; set; }
 
-    [ForeignKey(nameof(UserId))] public UserEntity User { get; set; } = null!;
-
     public ulong GuildId { get; set; }
-
-    [ForeignKey(nameof(GuildId))] public GuildEntity Guild { get; set; } = null!;
 
     [Required] [MaxLength(100)] public string Name { get; set; } = null!;
 

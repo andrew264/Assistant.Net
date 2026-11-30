@@ -8,9 +8,9 @@ public class PlaylistItemEntity
 {
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-    public int Id { get; set; }
+    public long Id { get; set; }
 
-    public int PlaylistId { get; set; }
+    public long PlaylistId { get; set; }
 
     [ForeignKey(nameof(PlaylistId))] public PlaylistEntity Playlist { get; set; } = null!;
 

@@ -1,5 +1,3 @@
-using Assistant.Net.Data.Entities;
-using Assistant.Net.Data.Enums;
 using Assistant.Net.Services.Features;
 using Assistant.Net.Utilities.Ui;
 using Discord;
@@ -16,14 +14,7 @@ public class LoggingModule(LoggingConfigService loggingConfigService) : ModuleBa
     [RequireContext(ContextType.Guild)]
     public async Task LoggingCommandAsync()
     {
-        var configs = new List<LogSettingsEntity>();
-
-        foreach (var type in Enum.GetValues<LogType>())
-        {
-            var config = await loggingConfigService.GetLogConfigAsync(Context.Guild.Id, type).ConfigureAwait(false);
-            configs.Add(config);
-        }
-
+        var configs = await loggingConfigService.GetAllLogConfigsAsync(Context.Guild.Id).ConfigureAwait(false);
         var components = LoggingUiBuilder.BuildDashboard(configs);
 
         await ReplyAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);

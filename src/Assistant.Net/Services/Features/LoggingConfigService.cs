@@ -14,62 +14,59 @@ public class LoggingConfigService(
 {
     private const string CachePrefix = "log_config:";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(1);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
+    private readonly ConcurrentDictionary<ulong, SemaphoreSlim> _locks = new();
 
-    public async Task<LogSettingsEntity> GetLogConfigAsync(ulong guildId, LogType logType)
+    public async Task<GuildLoggingSettings> GetAllLogConfigsAsync(ulong guildId)
     {
-        var cacheKey = $"{CachePrefix}{guildId}:{logType}";
-
-        if (memoryCache.TryGetValue(cacheKey, out LogSettingsEntity? cachedConfig) && cachedConfig != null)
-            return cachedConfig;
-
-        var lockObj = _locks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
-        await lockObj.WaitAsync().ConfigureAwait(false);
-
+        var cacheKey = $"{CachePrefix}{guildId}";
+        if (memoryCache.TryGetValue(cacheKey, out GuildLoggingSettings? cached) && cached != null) return cached;
+        var gate = _locks.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (memoryCache.TryGetValue(cacheKey, out cachedConfig) && cachedConfig != null) return cachedConfig;
-
+            if (memoryCache.TryGetValue(cacheKey, out cached) && cached != null) return cached;
             await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-
-            var config = await uow.Logging.GetAsync(guildId, logType).ConfigureAwait(false) ?? new LogSettingsEntity
-            {
-                GuildId = guildId,
-                LogType = logType,
-                IsEnabled = false,
-                DeleteDelayMs = 86400000 // 24 hours
-            };
-            memoryCache.Set(cacheKey, config);
-            return config;
+            var guild = await uow.Guilds.GetAsync(guildId).ConfigureAwait(false);
+            var settings = guild?.Logging ?? new GuildLoggingSettings();
+            memoryCache.Set(cacheKey, settings, CacheDuration);
+            return settings;
         }
         finally
         {
-            lockObj.Release();
-            _locks.TryRemove(cacheKey, out _);
+            gate.Release();
         }
     }
 
-    public async Task UpdateLogConfigAsync(LogSettingsEntity config)
+    public async Task<LogChannelConfig> GetLogConfigAsync(ulong guildId, LogType logType) =>
+        (await GetAllLogConfigsAsync(guildId).ConfigureAwait(false)).Get(logType);
+
+    public async Task UpdateLogConfigAsync(ulong guildId, LogType logType, LogChannelConfig updated)
     {
-        await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+        var gate = _locks.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+            var guild = await uow.Guilds.GetAsync(guildId).ConfigureAwait(false);
+            var logging = guild?.Logging ?? new GuildLoggingSettings();
+            var slot = logging.Get(logType);
+            slot.IsEnabled = updated.IsEnabled;
+            slot.ChannelId = updated.ChannelId;
+            slot.DeleteDelayMs = updated.DeleteDelayMs;
+            slot.UpdatedAt = DateTime.UtcNow;
+            var changed = await uow.Guilds.ExecuteUpdateLoggingAsync(guildId, logging).ConfigureAwait(false);
+            if (changed == 0)
+            {
+                uow.Guilds.Add(new GuildEntity { Id = guildId, Logging = logging });
+                await uow.SaveChangesAsync().ConfigureAwait(false);
+            }
 
-        await uow.Guilds.EnsureExistsAsync(config.GuildId).ConfigureAwait(false);
-
-        var affected = await uow.Logging.ExecuteUpdateAsync(
-            config.GuildId,
-            config.LogType,
-            config.IsEnabled,
-            config.ChannelId,
-            config.DeleteDelayMs,
-            config.UpdatedAt).ConfigureAwait(false);
-
-        if (affected == 0) uow.Logging.Add(config);
-
-        await uow.SaveChangesAsync().ConfigureAwait(false);
-
-        var cacheKey = $"{CachePrefix}{config.GuildId}:{config.LogType}";
-        memoryCache.Set(cacheKey, config);
-
-        logger.LogInformation("Updated log config for Guild {GuildId}, Type {LogType}", config.GuildId, config.LogType);
+            memoryCache.Set($"{CachePrefix}{guildId}", logging, CacheDuration);
+            logger.LogInformation("Updated log config for Guild {GuildId}, Type {LogType}", guildId, logType);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 }

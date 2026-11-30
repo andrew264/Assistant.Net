@@ -1,5 +1,5 @@
 using System.Text;
-using Assistant.Net.Modules.Shared.Autocomplete;
+using Assistant.Net.Data.Enums;
 using Assistant.Net.Services.Data;
 using Assistant.Net.Utilities;
 using Discord;
@@ -18,27 +18,20 @@ public class GameStatsModule(
 {
     private const int ResultsPerPage = 10;
 
-    private static readonly HashSet<string> GameNames =
-        [with(StringComparer.OrdinalIgnoreCase), .. GameStatsService.GameNames];
-
     [SlashCommand("leaderboard", "Shows the leaderboard for a game in this server.")]
     [RequireContext(ContextType.Guild)]
     public async Task LeaderboardAsync(
-        [Summary("game", "The game to show the leaderboard for.")] [Autocomplete(typeof(GameAutocompleteProvider))]
-        string gameName)
+        [Summary("game", "The game to show the leaderboard for.")]
+        GameType gameType)
     {
         await DeferAsync().ConfigureAwait(false);
         var guildId = Context.Guild.Id;
 
-        if (!GameNames.Contains(gameName))
-        {
-            await FollowupAsync($"Invalid game specified: {gameName}", ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var gameName = GetGameDisplayName(gameType);
 
         try
         {
-            var leaderboardData = await gameStatsService.GetLeaderboardAsync(guildId, gameName, ResultsPerPage)
+            var leaderboardData = await gameStatsService.GetLeaderboardAsync(guildId, gameType, ResultsPerPage)
                 .ConfigureAwait(false);
 
             if (leaderboardData.Count == 0)
@@ -70,7 +63,7 @@ public class GameStatsModule(
                 var userSection = new SectionBuilder()
                     .AddComponent(new TextDisplayBuilder($"**{i + 1}.** {userName}"))
                     .AddComponent(new TextDisplayBuilder(
-                        $"**Elo:** {entry.Elo:F1} (W:{entry.Wins} L:{entry.Losses} T:{entry.Ties})"));
+                        $"**Elo:** {entry.Record.Elo:F1} (W:{entry.Record.Wins} L:{entry.Record.Losses} T:{entry.Record.Ties})"));
 
                 if (userAvatarUrl != null)
                     userSection.WithAccessory(new ThumbnailBuilder
@@ -100,19 +93,11 @@ public class GameStatsModule(
         [Summary("user", "The user to show stats for (defaults to you).")]
         IUser? user = null,
         [Summary("game", "The specific game to show stats for (defaults to all games).")]
-        [Autocomplete(typeof(GameAutocompleteProvider))]
-        string? gameName = null)
+        GameType? gameType = null)
     {
         await DeferAsync().ConfigureAwait(false);
         var guildId = Context.Guild.Id;
         var targetUser = user ?? Context.User;
-
-        if (gameName != null &&
-            !GameNames.Contains(gameName))
-        {
-            await FollowupAsync($"Invalid game specified: {gameName}", ephemeral: true).ConfigureAwait(false);
-            return;
-        }
 
         try
         {
@@ -142,43 +127,39 @@ public class GameStatsModule(
 
             var hasStatsToShow = false;
 
-            if (!string.IsNullOrEmpty(gameName))
+            if (gameType.HasValue)
             {
-                var targetType = GameStatsService.GetGameType(gameName);
-                var stats = userStatsList.FirstOrDefault(s => s.GameType == targetType);
+                var selectedGameName = GetGameDisplayName(gameType.Value);
+                var stats = userStatsList.FirstOrDefault(s => s.GameType == gameType.Value);
 
                 if (stats != null)
                 {
-                    var matches = stats.Wins + stats.Losses + stats.Ties;
-                    var winRate = matches > 0 ? (double)stats.Wins / matches * 100 : 0;
+                    var record = stats.Record;
 
                     var statsText = new StringBuilder()
-                        .AppendLine($"**Elo:** {stats.Elo:F1}")
-                        .AppendLine($"**Record:** {stats.Wins} Wins / {stats.Losses} Losses / {stats.Ties} Ties")
-                        .AppendLine($"**Total Matches:** {matches}")
-                        .AppendLine($"**Win Rate:** {winRate:F1}%")
+                        .AppendLine($"**Elo:** {record.Elo:F1}")
+                        .AppendLine($"**Record:** {record.Wins} Wins / {record.Losses} Losses / {record.Ties} Ties")
+                        .AppendLine($"**Total Matches:** {record.TotalMatches}")
+                        .AppendLine($"**Win Rate:** {record.WinRate:F1}%")
                         .ToString();
 
                     container
                         .WithSeparator()
-                        .WithTextDisplay(new TextDisplayBuilder($"## {gameName.CapitalizeFirstLetter()}"))
+                        .WithTextDisplay(new TextDisplayBuilder($"## {selectedGameName}"))
                         .WithTextDisplay(new TextDisplayBuilder(statsText));
                     hasStatsToShow = true;
                 }
                 else
                 {
                     await FollowupAsync(
-                            $"{targetUser.Mention} hasn't played {gameName.CapitalizeFirstLetter()} in this server yet.")
+                            $"{targetUser.Mention} hasn't played {selectedGameName} in this server yet.")
                         .ConfigureAwait(false);
                     return;
                 }
             }
             else
             {
-                var knownGames = userStatsList
-                    .Where(s => GameNames.Contains(GameStatsService.GetGameName(s.GameType)))
-                    .OrderBy(s => GameStatsService.GetGameName(s.GameType))
-                    .ToList();
+                var knownGames = userStatsList.OrderBy(s => s.GameType).ToList();
 
                 if (knownGames.Count > 0)
                 {
@@ -188,11 +169,10 @@ public class GameStatsModule(
 
                 foreach (var gStats in knownGames)
                 {
-                    var gName = GameStatsService.GetGameName(gStats.GameType);
-                    var matches = gStats.Wins + gStats.Losses + gStats.Ties;
-                    var winRate = matches > 0 ? (double)gStats.Wins / matches * 100 : 0;
+                    var gName = GetGameDisplayName(gStats.GameType);
+                    var record = gStats.Record;
                     var statsSummary =
-                        $"Elo: {gStats.Elo:F1} | W/L/T: {gStats.Wins}/{gStats.Losses}/{gStats.Ties} | Matches: {matches} ({winRate:F1}%)";
+                        $"Elo: {record.Elo:F1} | W/L/T: {record.Wins}/{record.Losses}/{record.Ties} | Matches: {record.TotalMatches} ({record.WinRate:F1}%)";
 
                     container.WithSection(section =>
                     {
@@ -219,8 +199,16 @@ public class GameStatsModule(
         catch (Exception ex)
         {
             logger.LogError(ex, "Error fetching stats for User {UserId} in Guild {GuildId} (Game: {GameName})",
-                targetUser.Id, guildId, gameName ?? "All");
+                targetUser.Id, guildId, gameType?.ToString() ?? "All");
             await FollowupAsync("An error occurred while fetching stats.").ConfigureAwait(false);
         }
     }
+
+    private static string GetGameDisplayName(GameType gameType) => gameType switch
+    {
+        GameType.TicTacToe => "Tic-Tac-Toe",
+        GameType.Rps => "Rock Paper Scissors",
+        GameType.HandCricket => "Hand Cricket",
+        _ => gameType.ToString()
+    };
 }

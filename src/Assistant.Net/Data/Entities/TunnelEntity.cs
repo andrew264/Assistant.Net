@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Assistant.Net.Data.Enums;
 
 namespace Assistant.Net.Data.Entities;
 
@@ -23,9 +24,26 @@ public class TunnelEntity
 
     public ulong CreatedByUserId { get; set; }
 
-    [ForeignKey(nameof(CreatedByUserId))] public UserEntity CreatedByUser { get; set; } = null!;
-
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-    public ICollection<TunnelEndpointEntity> Endpoints { get; set; } = new List<TunnelEndpointEntity>();
+    public List<TunnelEndpoint> Endpoints { get; set; } = [];
+}
+
+[ComplexType]
+public class TunnelEndpoint
+{
+    public ulong GuildId { get; set; }
+    public ulong ChannelId { get; set; }
+    public ulong? ParentChannelId { get; set; }
+    public TunnelEndpointMode Mode { get; set; } = TunnelEndpointMode.TwoWay;
+    public bool IsEnabled { get; set; } = true;
+
+    public string? DisabledReason
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? null : value.Length > 200 ? value[..200] : value;
+    }
+
+    public ulong AddedByUserId { get; set; }
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
 }

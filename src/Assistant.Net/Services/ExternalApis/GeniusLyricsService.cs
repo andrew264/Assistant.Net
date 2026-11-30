@@ -87,7 +87,7 @@ public class GeniusLyricsService(
 
             if (songs.Count == 0) logger.LogInformation("No songs found on Genius for query: '{Query}'", searchQuery);
 
-            memoryCache.Set(cacheKey, songs);
+            memoryCache.Set(cacheKey, songs, CacheDuration);
             logger.LogDebug("Cached {Count} Genius songs for query: '{Query}'", songs.Count, normalizedQuery);
 
             return songs;
@@ -160,7 +160,7 @@ public class GeniusLyricsService(
             }
 
             var song = geniusResponse.Response.Song;
-            memoryCache.Set(cacheKey, song);
+            memoryCache.Set(cacheKey, song, CacheDuration);
             logger.LogDebug("Cached Genius song for ID: {SongId}", songId);
 
             return song;
@@ -264,7 +264,7 @@ public class GeniusLyricsService(
                 copy.RemoveChild(firstChild);
             return HtmlEntity.DeEntitize(copy.InnerText);
         })).Trim('\n');
-        memoryCache.Set(cacheKey, lyrics);
+        memoryCache.Set(cacheKey, lyrics, CacheDuration);
         return lyrics;
     }
 }

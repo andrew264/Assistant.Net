@@ -9,13 +9,12 @@ public class TunnelRepository(AssistantDbContext context) : ITunnelRepository
     public async Task<List<TunnelEntity>> GetAllAsync() =>
         await context.Tunnels
             .AsNoTracking()
-            .Include(t => t.Endpoints)
             .ToListAsync()
             .ConfigureAwait(false);
 
     public async Task<TunnelEntity?> GetByIdAsync(int tunnelId, bool asNoTracking = true)
     {
-        var query = context.Tunnels.Include(t => t.Endpoints).AsQueryable();
+        var query = context.Tunnels.AsQueryable();
         if (asNoTracking) query = query.AsNoTracking();
 
         return await query
@@ -25,10 +24,10 @@ public class TunnelRepository(AssistantDbContext context) : ITunnelRepository
 
     public async Task<List<TunnelEntity>> GetByGuildIdAsync(ulong guildId)
     {
+        var probe = $$"""[{"GuildId":{{guildId}}}]""";
         return await context.Tunnels
             .AsNoTracking()
-            .Include(t => t.Endpoints)
-            .Where(t => t.Endpoints.Any(e => e.GuildId == guildId))
+            .Where(t => EF.Functions.JsonContains(t.Endpoints, probe))
             .OrderBy(t => t.Id)
             .ToListAsync()
             .ConfigureAwait(false);
@@ -36,29 +35,19 @@ public class TunnelRepository(AssistantDbContext context) : ITunnelRepository
 
     public async Task<List<TunnelEntity>> GetByChannelIdAsync(ulong channelId, bool asNoTracking = true)
     {
-        var query = context.Tunnels.Include(t => t.Endpoints).AsQueryable();
+        var probe = $$"""[{"ChannelId":{{channelId}}}]""";
+        var query = context.Tunnels.AsQueryable();
         if (asNoTracking) query = query.AsNoTracking();
 
         return await query
-            .Where(t => t.Endpoints.Any(e => e.ChannelId == channelId))
+            .Where(t => EF.Functions.JsonContains(t.Endpoints, probe))
             .ToListAsync()
-            .ConfigureAwait(false);
-    }
-
-    public async Task<bool> EndpointExistsAsync(int tunnelId, ulong channelId)
-    {
-        return await context.TunnelEndpoints
-            .AnyAsync(e => e.TunnelId == tunnelId && e.ChannelId == channelId)
             .ConfigureAwait(false);
     }
 
     public void Add(TunnelEntity tunnel) => context.Tunnels.Add(tunnel);
 
     public void Remove(TunnelEntity tunnel) => context.Tunnels.Remove(tunnel);
-
-    public void AddEndpoint(TunnelEndpointEntity endpoint) => context.TunnelEndpoints.Add(endpoint);
-
-    public void RemoveEndpoint(TunnelEndpointEntity endpoint) => context.TunnelEndpoints.Remove(endpoint);
 
     public void AddMappings(IEnumerable<TunnelMessageMappingEntity> mappings) =>
         context.TunnelMessageMappings.AddRange(mappings);

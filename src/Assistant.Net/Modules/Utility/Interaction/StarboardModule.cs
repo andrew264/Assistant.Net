@@ -1,3 +1,4 @@
+using Assistant.Net.Data.Entities;
 using Assistant.Net.Services.Features;
 using Discord;
 using Discord.Interactions;
@@ -25,8 +26,8 @@ public class StarboardModule(
         if (config.IgnoreNsfwChannels) selectedSettings.Add("nsfw");
         if (config.DeleteIfUnStarred) selectedSettings.Add("delete_unstarred");
 
-        var currentChannel = config.StarboardChannelId.HasValue
-            ? Context.Guild.GetChannel(config.StarboardChannelId.Value)
+        var currentChannel = config.ChannelId.HasValue
+            ? Context.Guild.GetChannel(config.ChannelId.Value)
             : null;
 
         var modal = new StarboardSettingsModal
@@ -44,8 +45,6 @@ public class StarboardModule(
     public async Task HandleSettingsModalSubmit(StarboardSettingsModal modal)
     {
         await DeferAsync(true).ConfigureAwait(false);
-        var config = await configService.GetGuildConfigAsync(Context.Guild.Id).ConfigureAwait(false);
-
         var selected = modal.Settings ?? [];
 
         // Validate Threshold
@@ -112,17 +111,14 @@ public class StarboardModule(
         }
 
         // Save Configuration
-        config.StarboardChannelId = newChannelId;
-        config.StarEmoji = inputEmoji;
-        config.Threshold = newThreshold;
-
-        config.IsEnabled = selected.Contains("enabled");
-        config.AllowSelfStar = selected.Contains("self_star");
-        config.AllowBotMessages = selected.Contains("bot_msgs");
-        config.IgnoreNsfwChannels = selected.Contains("nsfw");
-        config.DeleteIfUnStarred = selected.Contains("delete_unstarred");
-
-        await configService.UpdateConfigAsync(config).ConfigureAwait(false);
+        var updatedConfig = new StarboardSettings
+        {
+            ChannelId = newChannelId, StarEmoji = inputEmoji, Threshold = newThreshold,
+            IsEnabled = selected.Contains("enabled"), AllowSelfStar = selected.Contains("self_star"),
+            AllowBotMessages = selected.Contains("bot_msgs"), IgnoreNsfwChannels = selected.Contains("nsfw"),
+            DeleteIfUnStarred = selected.Contains("delete_unstarred")
+        };
+        await configService.UpdateConfigAsync(Context.Guild.Id, updatedConfig).ConfigureAwait(false);
 
         await FollowupAsync("✅ Starboard configuration updated successfully!", ephemeral: true).ConfigureAwait(false);
     }

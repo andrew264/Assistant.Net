@@ -9,7 +9,6 @@ public interface IUnitOfWork : IAsyncDisposable, IDisposable
     IPlaylistRepository Playlists { get; }
     IReminderRepository Reminders { get; }
     IStarboardRepository Starboard { get; }
-    ILoggingConfigRepository Logging { get; }
     IDmRelayRepository DmRelay { get; }
     ITunnelRepository Tunnels { get; }
 

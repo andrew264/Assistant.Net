@@ -12,8 +12,6 @@ public class DmRelayMappingEntity
 
     public ulong UserId { get; set; }
 
-    [ForeignKey(nameof(UserId))] public UserEntity User { get; set; } = null!;
-
     public ulong OriginalMessageId { get; set; }
 
     public ulong RelayMessageId { get; set; }

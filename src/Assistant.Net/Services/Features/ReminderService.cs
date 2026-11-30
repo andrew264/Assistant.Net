@@ -110,8 +110,8 @@ public class ReminderService(
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
         var reminder = await uow.Reminders.GetByIdAsync(reminderId).ConfigureAwait(false);
 
-        if (reminder is not { IsActive: true }) return;
-        if (reminder.TriggerTime > expectedTriggerTime.AddSeconds(5)) return;
+        if (reminder is not { Schedule.IsActive: true }) return;
+        if (reminder.Schedule.TriggerTime > expectedTriggerTime.AddSeconds(5)) return;
 
         try
         {
@@ -147,25 +147,25 @@ public class ReminderService(
 
     private async Task HandleReminderCompletionAsync(IUnitOfWork uow, ReminderEntity reminder, DateTime triggerTime)
     {
-        if (string.IsNullOrEmpty(reminder.Recurrence) ||
-            reminder.Recurrence.Equals("none", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(reminder.Schedule.Recurrence) ||
+            reminder.Schedule.Recurrence.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
             uow.Reminders.Remove(reminder);
             await SaveChangesSafelyAsync(uow, $"Deleted one-time reminder (ID: {reminder.Id}).");
         }
         else
         {
-            var nextTrigger = CalculateNextTriggerTime(reminder.Recurrence, triggerTime);
+            var nextTrigger = CalculateNextTriggerTime(reminder.Schedule.Recurrence, triggerTime);
             if (nextTrigger.HasValue)
             {
-                reminder.LastTriggered = triggerTime;
-                reminder.TriggerTime = nextTrigger.Value;
+                reminder.Schedule.LastTriggered = triggerTime;
+                reminder.Schedule.TriggerTime = nextTrigger.Value;
                 await SaveChangesSafelyAsync(uow,
                     $"Updated recurring reminder (ID: {reminder.Id}). Next trigger: {nextTrigger.Value}");
 
                 lock (_lock)
                 {
-                    _queue.Enqueue(reminder.Id, reminder.TriggerTime);
+                    _queue.Enqueue(reminder.Id, reminder.Schedule.TriggerTime);
                     InterruptWait();
                 }
             }
@@ -173,8 +173,8 @@ public class ReminderService(
             {
                 logger.LogWarning("Could not calculate next trigger time for reminder (ID: {Id}). Deactivating.",
                     reminder.Id);
-                reminder.LastTriggered = triggerTime;
-                reminder.IsActive = false;
+                reminder.Schedule.LastTriggered = triggerTime;
+                reminder.Schedule.IsActive = false;
                 await SaveChangesSafelyAsync(uow, $"Deactivated invalid recurring reminder (ID: {reminder.Id}).");
             }
         }
@@ -187,10 +187,6 @@ public class ReminderService(
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
         var targetId = targetUserId ?? creatorUserId;
 
-        await uow.Users.EnsureExistsAsync(creatorUserId).ConfigureAwait(false);
-        await uow.Guilds.EnsureExistsAsync(guildId).ConfigureAwait(false);
-        if (targetId != creatorUserId) await uow.Users.EnsureExistsAsync(targetId).ConfigureAwait(false);
-
         try
         {
             var reminder = new ReminderEntity
@@ -200,13 +196,16 @@ public class ReminderService(
                 ChannelId = channelId,
                 GuildId = guildId,
                 Message = message,
-                TriggerTime = triggerTime.ToUniversalTime(),
                 CreatedAt = DateTime.UtcNow,
                 IsDm = isDm,
-                Recurrence = recurrence?.ToLowerInvariant() == "none" ? null : recurrence?.ToLowerInvariant(),
                 Title = title,
-                IsActive = true,
-                LastTriggered = null
+                Schedule = new ReminderSchedule
+                {
+                    TriggerTime = triggerTime.ToUniversalTime(),
+                    Recurrence = recurrence?.ToLowerInvariant() == "none" ? null : recurrence?.ToLowerInvariant(),
+                    IsActive = true,
+                    LastTriggered = null
+                }
             };
 
             uow.Reminders.Add(reminder);
@@ -214,7 +213,7 @@ public class ReminderService(
 
             lock (_lock)
             {
-                _queue.Enqueue(reminder.Id, reminder.TriggerTime);
+                _queue.Enqueue(reminder.Id, reminder.Schedule.TriggerTime);
             }
 
             InterruptWait();
@@ -244,21 +243,18 @@ public class ReminderService(
         try
         {
             if (newTargetUserId.HasValue && newTargetUserId.Value != reminder.TargetUserId)
-            {
-                await uow.Users.EnsureExistsAsync(newTargetUserId.Value).ConfigureAwait(false);
                 reminder.TargetUserId = newTargetUserId.Value;
-            }
 
             if (newMessage != null) reminder.Message = newMessage;
             if (newTitle != null) reminder.Title = newTitle;
-            if (newRecurrence != null) reminder.Recurrence = newRecurrence;
-            if (isActive.HasValue) reminder.IsActive = isActive.Value;
+            if (newRecurrence != null) reminder.Schedule.Recurrence = newRecurrence;
+            if (isActive.HasValue) reminder.Schedule.IsActive = isActive.Value;
             if (newChannelId.HasValue) reminder.ChannelId = newChannelId.Value;
 
             if (newTriggerTime.HasValue)
             {
-                reminder.TriggerTime = newTriggerTime.Value.ToUniversalTime();
-                reminder.LastTriggered = null;
+                reminder.Schedule.TriggerTime = newTriggerTime.Value.ToUniversalTime();
+                reminder.Schedule.LastTriggered = null;
             }
 
             await uow.SaveChangesAsync().ConfigureAwait(false);
@@ -267,7 +263,7 @@ public class ReminderService(
 
             lock (_lock)
             {
-                _queue.Enqueue(reminder.Id, reminder.TriggerTime);
+                _queue.Enqueue(reminder.Id, reminder.Schedule.TriggerTime);
             }
 
             InterruptWait();
@@ -397,8 +393,9 @@ public class ReminderService(
         container.WithTextDisplay(
             new TextDisplayBuilder($"**Set by:** {creatorInfo} {reminder.CreatedAt.GetRelativeTime()}"));
 
-        if (reminder.Recurrence != null)
-            container.WithTextDisplay(new TextDisplayBuilder($"*This reminder repeats {reminder.Recurrence}*"));
+        if (reminder.Schedule.Recurrence != null)
+            container.WithTextDisplay(
+                new TextDisplayBuilder($"*This reminder repeats {reminder.Schedule.Recurrence}*"));
 
         return new ComponentBuilderV2().WithContainer(container).Build();
     }

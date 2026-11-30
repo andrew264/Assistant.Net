@@ -6,27 +6,10 @@ namespace Assistant.Net.Data.Repositories.Impl;
 
 public class StarboardRepository(AssistantDbContext context) : IStarboardRepository
 {
-    public async Task<StarboardConfigEntity?> GetConfigAsync(ulong guildId) =>
-        await context.StarboardConfigs.FindAsync(guildId).ConfigureAwait(false);
-
-    public void AddConfig(StarboardConfigEntity config)
-    {
-        context.StarboardConfigs.Add(config);
-    }
-
     public async Task<StarredMessageEntity?> GetStarredMessageAsync(ulong guildId, ulong originalMessageId)
     {
         return await context.StarredMessages
-            .Include(sm => sm.Votes)
             .FirstOrDefaultAsync(sm => sm.GuildId == guildId && sm.OriginalMessageId == originalMessageId)
-            .ConfigureAwait(false);
-    }
-
-    public async Task<StarredMessageEntity?> GetStarredMessageByIdAsync(long id)
-    {
-        return await context.StarredMessages
-            .Include(sm => sm.Votes)
-            .FirstOrDefaultAsync(sm => sm.Id == id)
             .ConfigureAwait(false);
     }
 
@@ -52,20 +35,5 @@ public class StarboardRepository(AssistantDbContext context) : IStarboardReposit
     public void RemoveStarredMessages(IEnumerable<StarredMessageEntity> messages)
     {
         context.StarredMessages.RemoveRange(messages);
-    }
-
-    public void AddVote(StarVoteEntity vote)
-    {
-        context.StarVotes.Add(vote);
-    }
-
-    public void RemoveVote(StarVoteEntity vote)
-    {
-        context.StarVotes.Remove(vote);
-    }
-
-    public void RemoveVotes(IEnumerable<StarVoteEntity> votes)
-    {
-        context.StarVotes.RemoveRange(votes);
     }
 }

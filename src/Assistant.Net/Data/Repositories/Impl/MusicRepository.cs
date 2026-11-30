@@ -6,14 +6,6 @@ namespace Assistant.Net.Data.Repositories.Impl;
 
 public class MusicRepository(AssistantDbContext context) : IMusicRepository
 {
-    public async Task<GuildMusicSettingsEntity?> GetGuildSettingsAsync(ulong guildId) =>
-        await context.GuildMusicSettings.FindAsync(guildId).ConfigureAwait(false);
-
-    public void AddGuildSettings(GuildMusicSettingsEntity settings)
-    {
-        context.GuildMusicSettings.Add(settings);
-    }
-
     public async Task<TrackEntity?> GetTrackByUriAsync(string trackUri)
     {
         return await context.Tracks.FirstOrDefaultAsync(t => t.Uri == trackUri).ConfigureAwait(false);
@@ -51,6 +43,7 @@ public class MusicRepository(AssistantDbContext context) : IMusicRepository
                 g => g.TrackId,
                 t => t.Id,
                 (g, t) => new { Track = t, g.Count })
+            .OrderByDescending(x => x.Count)
             .ToListAsync()
             .ConfigureAwait(false);
 

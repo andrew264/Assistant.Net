@@ -12,23 +12,19 @@ public class StarredMessageEntity
 
     public ulong GuildId { get; set; }
 
-    [ForeignKey(nameof(GuildId))] public GuildEntity Guild { get; set; } = null!;
-
     public ulong OriginalChannelId { get; set; }
 
     public ulong OriginalMessageId { get; set; }
 
     public ulong AuthorId { get; set; }
 
-    [ForeignKey(nameof(AuthorId))] public UserEntity Author { get; set; } = null!;
-
     public ulong? StarboardMessageId { get; set; }
-
-    public int StarCount { get; set; }
 
     public bool IsPosted { get; set; }
 
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
 
-    public ICollection<StarVoteEntity> Votes { get; set; } = new List<StarVoteEntity>();
+    public List<ulong> VoterIds { get; set; } = [];
+    public uint Version { get; set; }
+    [NotMapped] public int StarCount => VoterIds.Count;
 }

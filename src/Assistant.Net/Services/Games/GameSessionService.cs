@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Assistant.Net.Data.Enums;
 using Assistant.Net.Services.Data;
 using Assistant.Net.Services.Games.Logic;
 using Assistant.Net.Services.Games.Models;
@@ -117,14 +118,14 @@ public class GameSessionService(
                     if (winnerId == game.Player1Id)
                         await gameStatsService
                             .RecordGameResultAsync(game.Player1Id, game.Player2Id, guildId,
-                                GameStatsService.RpsGameName).ConfigureAwait(false);
+                                GameType.Rps).ConfigureAwait(false);
                     else if (winnerId == game.Player2Id)
                         await gameStatsService
                             .RecordGameResultAsync(game.Player2Id, game.Player1Id, guildId,
-                                GameStatsService.RpsGameName).ConfigureAwait(false);
+                                GameType.Rps).ConfigureAwait(false);
                     else
                         await gameStatsService.RecordGameResultAsync(game.Player1Id, game.Player2Id, guildId,
-                            GameStatsService.RpsGameName, true).ConfigureAwait(false);
+                            GameType.Rps, true).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -267,11 +268,11 @@ public class GameSessionService(
             var recordTask = game.Result switch
             {
                 GameResultState.XWins => gameStatsService.RecordGameResultAsync(game.Player1Id, game.Player2Id, guildId,
-                    GameStatsService.TicTacToeGameName),
+                    GameType.TicTacToe),
                 GameResultState.OWins => gameStatsService.RecordGameResultAsync(game.Player2Id, game.Player1Id, guildId,
-                    GameStatsService.TicTacToeGameName),
+                    GameType.TicTacToe),
                 GameResultState.Tie => gameStatsService.RecordGameResultAsync(game.Player1Id, game.Player2Id, guildId,
-                    GameStatsService.TicTacToeGameName, true),
+                    GameType.TicTacToe, true),
                 _ => Task.CompletedTask
             };
             await recordTask.ConfigureAwait(false);
@@ -463,7 +464,7 @@ public class GameSessionService(
         try
         {
             await gameStatsService
-                .RecordGameResultAsync(winnerId, loserId, guildId, GameStatsService.HandCricketGameName, isTie)
+                .RecordGameResultAsync(winnerId, loserId, guildId, GameType.HandCricket, isTie)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)

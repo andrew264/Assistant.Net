@@ -337,12 +337,8 @@ public class TunnelConfigService(
                     return (false,
                         $"This tunnel has reached the maximum limit of {MaxEndpointsPerTunnel} channels.", null);
 
-                await uow.Guilds.EnsureExistsAsync(channelB.Guild.Id).ConfigureAwait(false);
-                await uow.Users.EnsureExistsAsync(userB.Id).ConfigureAwait(false);
-
-                var newEndpoint = new TunnelEndpointEntity
+                var newEndpoint = new TunnelEndpoint
                 {
-                    TunnelId = existingTunnel.Id,
                     GuildId = channelB.Guild.Id,
                     ChannelId = channelB.Id,
                     ParentChannelId = parentChannelBId,
@@ -352,7 +348,7 @@ public class TunnelConfigService(
                     JoinedAt = DateTime.UtcNow
                 };
 
-                uow.Tunnels.AddEndpoint(newEndpoint);
+                existingTunnel.Endpoints.Add(newEndpoint);
                 await uow.SaveChangesAsync().ConfigureAwait(false);
 
                 UpdateCache(existingTunnel);
@@ -379,11 +375,6 @@ public class TunnelConfigService(
                     return (false, "The source channel is no longer accessible.", null);
                 }
 
-                await uow.Guilds.EnsureExistsAsync(channelA.Guild.Id).ConfigureAwait(false);
-                await uow.Guilds.EnsureExistsAsync(channelB.Guild.Id).ConfigureAwait(false);
-                await uow.Users.EnsureExistsAsync(invite.CreatorUserId).ConfigureAwait(false);
-                await uow.Users.EnsureExistsAsync(userB.Id).ConfigureAwait(false);
-
                 var tunnel = new TunnelEntity
                 {
                     Name = invite.Name,
@@ -393,7 +384,7 @@ public class TunnelConfigService(
                     CreatedAt = DateTime.UtcNow,
                     Endpoints =
                     [
-                        new TunnelEndpointEntity
+                        new TunnelEndpoint
                         {
                             GuildId = channelA.Guild.Id,
                             ChannelId = channelA.Id,
@@ -403,7 +394,7 @@ public class TunnelConfigService(
                             AddedByUserId = invite.CreatorUserId,
                             JoinedAt = DateTime.UtcNow
                         },
-                        new TunnelEndpointEntity
+                        new TunnelEndpoint
                         {
                             GuildId = channelB.Guild.Id,
                             ChannelId = channelB.Id,
@@ -493,13 +484,13 @@ public class TunnelConfigService(
     }
 
     public async Task<(bool Success, string Message, TunnelEntity? Tunnel)> ToggleEndpointEnabledAsync(
-        int tunnelId, int endpointId)
+        int tunnelId, ulong channelId)
     {
         await EnsureLoadedAsync().ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var tunnel = await uow.Tunnels.GetByIdAsync(tunnelId, false).ConfigureAwait(false);
-        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.Id == endpointId);
+        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.ChannelId == channelId);
         if (tunnel == null || endpoint == null) return (false, "Channel endpoint not found.", null);
 
         endpoint.IsEnabled = !endpoint.IsEnabled;
@@ -512,13 +503,13 @@ public class TunnelConfigService(
     }
 
     public async Task<(bool Success, string Message, TunnelEntity? Tunnel)> CycleEndpointModeAsync(
-        int tunnelId, int endpointId)
+        int tunnelId, ulong channelId)
     {
         await EnsureLoadedAsync().ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var tunnel = await uow.Tunnels.GetByIdAsync(tunnelId, false).ConfigureAwait(false);
-        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.Id == endpointId);
+        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.ChannelId == channelId);
         if (tunnel == null || endpoint == null) return (false, "Channel endpoint not found.", null);
 
         endpoint.Mode = endpoint.Mode switch
@@ -534,13 +525,13 @@ public class TunnelConfigService(
         return (true, $"Channel mode set to {FormatMode(endpoint.Mode)}.", tunnel);
     }
 
-    public async Task DisableEndpointDueToErrorAsync(int tunnelId, int endpointId, string reason)
+    public async Task DisableEndpointDueToErrorAsync(int tunnelId, ulong channelId, string reason)
     {
         await EnsureLoadedAsync().ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var tunnel = await uow.Tunnels.GetByIdAsync(tunnelId, false).ConfigureAwait(false);
-        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.Id == endpointId);
+        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.ChannelId == channelId);
         if (tunnel == null || endpoint == null || !endpoint.IsEnabled) return;
 
         endpoint.IsEnabled = false;
@@ -550,24 +541,23 @@ public class TunnelConfigService(
         UpdateCache(tunnel);
 
         logger.LogWarning(
-            "Auto-paused dead endpoint {EndpointId} (Channel {ChannelId}) in Tunnel #{TunnelId}: {Reason}",
-            endpoint.Id, endpoint.ChannelId, tunnel.Id, endpoint.DisabledReason);
+            "Auto-paused dead endpoint (Channel {ChannelId}) in Tunnel #{TunnelId}: {Reason}",
+            endpoint.ChannelId, tunnel.Id, endpoint.DisabledReason);
     }
 
     public async Task<(bool Success, bool TunnelClosedResult, string Message, TunnelEntity? Tunnel)>
-        RemoveEndpointAsync(int tunnelId, int endpointId)
+        RemoveEndpointAsync(int tunnelId, ulong channelId)
     {
         await EnsureLoadedAsync().ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var tunnel = await uow.Tunnels.GetByIdAsync(tunnelId, false).ConfigureAwait(false);
-        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.Id == endpointId);
+        var endpoint = tunnel?.Endpoints.FirstOrDefault(e => e.ChannelId == channelId);
         if (tunnel == null || endpoint == null) return (false, false, "Channel endpoint not found.", null);
 
         var removedLabel = ResolveChannelLabel(endpoint);
 
         tunnel.Endpoints.Remove(endpoint);
-        uow.Tunnels.RemoveEndpoint(endpoint);
 
         if (tunnel.Endpoints.Count < 2)
         {
@@ -639,7 +629,6 @@ public class TunnelConfigService(
 
             var removedLabel = ResolveChannelLabel(endpoint);
             tunnel.Endpoints.Remove(endpoint);
-            uow.Tunnels.RemoveEndpoint(endpoint);
 
             if (tunnel.Endpoints.Count < 2)
             {
@@ -726,10 +715,8 @@ public class TunnelConfigService(
             SyncBotMessages = source.SyncBotMessages,
             CreatedByUserId = source.CreatedByUserId,
             CreatedAt = source.CreatedAt,
-            Endpoints = source.Endpoints.Select(e => new TunnelEndpointEntity
+            Endpoints = source.Endpoints.Select(e => new TunnelEndpoint
             {
-                Id = e.Id,
-                TunnelId = e.TunnelId,
                 GuildId = e.GuildId,
                 ChannelId = e.ChannelId,
                 ParentChannelId = e.ParentChannelId,
@@ -741,7 +728,7 @@ public class TunnelConfigService(
             }).ToList()
         };
 
-    private string ResolveChannelLabel(TunnelEndpointEntity endpoint)
+    private string ResolveChannelLabel(TunnelEndpoint endpoint)
     {
         var guildName = client.GetGuild(endpoint.GuildId)?.Name ?? $"Guild {endpoint.GuildId}";
         var channelName = (client.GetChannel(endpoint.ChannelId) as SocketGuildChannel)?.Name

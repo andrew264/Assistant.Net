@@ -5,8 +5,10 @@ using Assistant.Net.Utilities;
 using Discord;
 using Discord.Net;
 using Discord.WebSocket;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Assistant.Net.Services.Features;
 
@@ -17,6 +19,8 @@ public class StarboardService(
     ILogger<StarboardService> logger)
     : IHostedService
 {
+    private const int MaxConcurrencyRetries = 3;
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         client.ReactionAdded += HandleReactionAddedAsync;
@@ -131,8 +135,8 @@ public class StarboardService(
         if (reaction.UserId == client.CurrentUser.Id) return;
 
         var config = await configService.GetGuildConfigAsync(guildId).ConfigureAwait(false);
-        if (!config.IsEnabled || config.StarboardChannelId == null || reaction.Emote.ToString() != config.StarEmoji ||
-            guildChannel.Id == config.StarboardChannelId.Value) return;
+        if (!config.IsEnabled || config.ChannelId == null || reaction.Emote.ToString() != config.StarEmoji ||
+            guildChannel.Id == config.ChannelId.Value) return;
 
         var originalMessage = await messageCache.GetOrDownloadAsync().ConfigureAwait(false);
         if (originalMessage == null) return;
@@ -156,44 +160,47 @@ public class StarboardService(
 
         if (config.IgnoreNsfwChannels && guildChannel is ITextChannel { IsNsfw: true }) return;
 
-        await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var entry = await uow.Starboard.GetStarredMessageAsync(guildId, originalMessage.Id).ConfigureAwait(false);
-
-        if (entry == null)
+        for (var attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
         {
-            await uow.Users.EnsureExistsAsync(originalMessage.Author.Id).ConfigureAwait(false);
-            await uow.Guilds.EnsureExistsAsync(guildId).ConfigureAwait(false);
-            entry = new StarredMessageEntity
+            await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+            var entry = await uow.Starboard.GetStarredMessageAsync(guildId, originalMessage.Id).ConfigureAwait(false);
+            if (entry == null)
             {
-                GuildId = guildId,
-                OriginalMessageId = originalMessage.Id,
-                OriginalChannelId = guildChannel.Id,
-                AuthorId = originalMessage.Author.Id,
-                StarCount = 0,
-                IsPosted = false
-            };
-            uow.Starboard.AddStarredMessage(entry);
-            await uow.SaveChangesAsync().ConfigureAwait(false);
-        }
-
-        if (entry.Votes.All(v => v.UserId != reaction.UserId))
-        {
-            await uow.Users.EnsureExistsAsync(reaction.UserId).ConfigureAwait(false);
-
-            uow.Starboard.AddVote(new StarVoteEntity
+                entry = new StarredMessageEntity
+                {
+                    GuildId = guildId, OriginalMessageId = originalMessage.Id,
+                    OriginalChannelId = guildChannel.Id, AuthorId = originalMessage.Author.Id,
+                    IsPosted = false, VoterIds = [reaction.UserId]
+                };
+                uow.Starboard.AddStarredMessage(entry);
+            }
+            else
             {
-                StarredMessageId = entry.Id,
-                UserId = reaction.UserId
-            });
-            entry.StarCount++;
+                if (entry.VoterIds.Contains(reaction.UserId)) return;
+                entry.VoterIds.Add(reaction.UserId);
+            }
+
             entry.LastUpdated = DateTime.UtcNow;
-
-            await uow.SaveChangesAsync().ConfigureAwait(false);
+            try
+            {
+                await uow.SaveChangesAsync().ConfigureAwait(false);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < MaxConcurrencyRetries - 1)
+            {
+                continue;
+            }
+            catch (DbUpdateException ex) when (
+                ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } &&
+                attempt < MaxConcurrencyRetries - 1)
+            {
+                continue;
+            }
 
             if (entry.IsPosted)
                 await UpdateStarboardPostAsync(uow, entry, config, originalMessage).ConfigureAwait(false);
             else if (entry.StarCount >= config.Threshold)
                 await CreateStarboardPostAsync(uow, originalMessage, entry, config).ConfigureAwait(false);
+            return;
         }
     }
 
@@ -207,20 +214,23 @@ public class StarboardService(
         var guildId = guildChannel.Guild.Id;
 
         var config = await configService.GetGuildConfigAsync(guildId).ConfigureAwait(false);
-        if (config.StarboardChannelId == null || reaction.Emote.ToString() != config.StarEmoji ||
-            guildChannel.Id == config.StarboardChannelId.Value) return;
+        if (config.ChannelId == null || reaction.Emote.ToString() != config.StarEmoji ||
+            guildChannel.Id == config.ChannelId.Value) return;
 
-        await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var entry = await uow.Starboard.GetStarredMessageAsync(guildId, messageCache.Id).ConfigureAwait(false);
-        if (entry == null) return;
-
-        var voteToRemove = entry.Votes.FirstOrDefault(v => v.UserId == reaction.UserId);
-        if (voteToRemove != null)
+        for (var attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
         {
-            uow.Starboard.RemoveVote(voteToRemove);
-            entry.StarCount = Math.Max(0, entry.StarCount - 1);
+            await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+            var entry = await uow.Starboard.GetStarredMessageAsync(guildId, messageCache.Id).ConfigureAwait(false);
+            if (entry == null || !entry.VoterIds.Remove(reaction.UserId)) return;
             entry.LastUpdated = DateTime.UtcNow;
-            await uow.SaveChangesAsync().ConfigureAwait(false);
+            try
+            {
+                await uow.SaveChangesAsync().ConfigureAwait(false);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < MaxConcurrencyRetries - 1)
+            {
+                continue;
+            }
 
             if (entry.IsPosted)
             {
@@ -234,6 +244,8 @@ public class StarboardService(
                     await UpdateStarboardPostAsync(uow, entry, config, originalMessage).ConfigureAwait(false);
                 }
             }
+
+            return;
         }
     }
 
@@ -247,28 +259,39 @@ public class StarboardService(
         var guildId = guildChannel.Guild.Id;
 
         var config = await configService.GetGuildConfigAsync(guildId).ConfigureAwait(false);
-        if (config.StarboardChannelId == null) return;
+        if (config.ChannelId == null) return;
 
-        await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var entry = await uow.Starboard.GetStarredMessageAsync(guildId, messageCache.Id).ConfigureAwait(false);
-        if (entry == null) return;
-
-        uow.Starboard.RemoveVotes(entry.Votes);
-        entry.StarCount = 0;
-        entry.LastUpdated = DateTime.UtcNow;
-        await uow.SaveChangesAsync().ConfigureAwait(false);
-
-        if (entry.IsPosted)
+        for (var attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
         {
-            if (config.DeleteIfUnStarred)
+            await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+            var entry = await uow.Starboard.GetStarredMessageAsync(guildId, messageCache.Id).ConfigureAwait(false);
+            if (entry == null) return;
+
+            entry.VoterIds.Clear();
+            entry.LastUpdated = DateTime.UtcNow;
+            try
             {
-                await DeleteStarboardPostAsync(uow, entry, config).ConfigureAwait(false);
+                await uow.SaveChangesAsync().ConfigureAwait(false);
             }
-            else
+            catch (DbUpdateConcurrencyException) when (attempt < MaxConcurrencyRetries - 1)
             {
-                var originalMessage = await messageCache.GetOrDownloadAsync().ConfigureAwait(false);
-                await UpdateStarboardPostAsync(uow, entry, config, originalMessage).ConfigureAwait(false);
+                continue;
             }
+
+            if (entry.IsPosted)
+            {
+                if (config.DeleteIfUnStarred)
+                {
+                    await DeleteStarboardPostAsync(uow, entry, config).ConfigureAwait(false);
+                }
+                else
+                {
+                    var originalMessage = await messageCache.GetOrDownloadAsync().ConfigureAwait(false);
+                    await UpdateStarboardPostAsync(uow, entry, config, originalMessage).ConfigureAwait(false);
+                }
+            }
+
+            return;
         }
     }
 
@@ -288,7 +311,7 @@ public class StarboardService(
 
         if (entry == null) return;
 
-        if (entry.IsPosted && config.StarboardChannelId.HasValue)
+        if (entry.IsPosted && config.ChannelId.HasValue)
             await DeleteStarboardPostAsync(uow, entry, config).ConfigureAwait(false);
 
         uow.Starboard.RemoveStarredMessage(entry);
@@ -314,7 +337,7 @@ public class StarboardService(
         if (entries.Count == 0) return;
 
         foreach (var entry in entries)
-            if (entry.IsPosted && config.StarboardChannelId.HasValue)
+            if (entry.IsPosted && config.ChannelId.HasValue)
                 await DeleteStarboardPostAsync(uow, entry, config).ConfigureAwait(false);
 
         uow.Starboard.RemoveStarredMessages(entries);
@@ -322,7 +345,7 @@ public class StarboardService(
     }
 
     private async Task CreateStarboardPostAsync(IUnitOfWork uow, IMessage originalMessage, StarredMessageEntity entry,
-        StarboardConfigEntity config)
+        StarboardSettings config)
     {
         var components = BuildStarboardComponents(originalMessage, entry.StarCount, config.StarEmoji);
 
@@ -345,7 +368,7 @@ public class StarboardService(
     }
 
     private async Task UpdateStarboardPostAsync(IUnitOfWork uow, StarredMessageEntity entry,
-        StarboardConfigEntity config, IMessage? originalMessage = null)
+        StarboardSettings config, IMessage? originalMessage = null)
     {
         if (entry.StarboardMessageId == null) return;
 
@@ -388,7 +411,7 @@ public class StarboardService(
     }
 
     private async Task DeleteStarboardPostAsync(IUnitOfWork uow, StarredMessageEntity entry,
-        StarboardConfigEntity config)
+        StarboardSettings config)
     {
         if (entry.StarboardMessageId == null)
         {
@@ -458,20 +481,21 @@ public class StarboardService(
         return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
-    private async Task<(bool Success, IUserMessage? Message)> ExecuteStarboardActionAsync(StarboardConfigEntity config,
-        StarredMessageEntity? entry, Func<ITextChannel, Task<IUserMessage?>> action,
+    private async Task<(bool Success, IUserMessage? Message)> ExecuteStarboardActionAsync(StarboardSettings config,
+        StarredMessageEntity entry, Func<ITextChannel, Task<IUserMessage?>> action,
         Func<StarredMessageEntity, ITextChannel, Task> updateAction,
         Func<StarredMessageEntity, ITextChannel, Task> deleteAction, string logContext, bool isCreate = false,
         bool isUpdate = false, bool isDelete = false)
     {
-        if (config.StarboardChannelId == null)
+        var guildId = entry.GuildId;
+        if (config.ChannelId == null)
         {
             logger.LogWarning("[{Context}] Starboard channel ID is null for guild {GuildId}.", logContext,
-                config.GuildId);
+                guildId);
             return (false, null);
         }
 
-        var channelId = config.StarboardChannelId.Value;
+        var channelId = config.ChannelId.Value;
         var starboardChannel = client.GetChannel(channelId) as ITextChannel ??
                                await client.Rest.GetChannelAsync(channelId).ConfigureAwait(false) as ITextChannel;
 
@@ -481,10 +505,10 @@ public class StarboardService(
             return (false, null);
         }
 
-        var guild = client.GetGuild(config.GuildId);
+        var guild = client.GetGuild(guildId);
         if (guild == null)
         {
-            logger.LogError("[{Context}] Could not get guild {GuildId} from cache.", logContext, config.GuildId);
+            logger.LogError("[{Context}] Could not get guild {GuildId} from cache.", logContext, guildId);
             return (false, null);
         }
 
@@ -496,13 +520,13 @@ public class StarboardService(
                 return (sentMessage != null, sentMessage);
             }
 
-            if (isUpdate && entry != null)
+            if (isUpdate)
             {
                 await updateAction(entry, starboardChannel).ConfigureAwait(false);
                 return (true, null);
             }
 
-            if (!isDelete || entry == null) return (false, null);
+            if (!isDelete) return (false, null);
             await deleteAction(entry, starboardChannel).ConfigureAwait(false);
             return (true, null);
         }

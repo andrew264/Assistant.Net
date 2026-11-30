@@ -35,49 +35,6 @@ public class MusicHistoryService
         _logger.LogInformation("MusicHistoryService initialized.");
     }
 
-    private async Task<GuildMusicSettingsEntity> GetSettingsAsync(ulong guildId)
-    {
-        var cacheKey = $"{SettingsCachePrefix}{guildId}";
-
-        if (_memoryCache.TryGetValue(cacheKey, out GuildMusicSettingsEntity? cachedSettings) && cachedSettings != null)
-            return cachedSettings;
-
-        var guildLock = _settingsLocks.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
-        await guildLock.WaitAsync().ConfigureAwait(false);
-
-        try
-        {
-            if (_memoryCache.TryGetValue(cacheKey, out cachedSettings) && cachedSettings != null) return cachedSettings;
-
-            _logger.LogTrace("Music settings cache miss for Guild {GuildId}. Fetching from DB.", guildId);
-            await using var uow = await _uowFactory.CreateAsync().ConfigureAwait(false);
-
-            var settings = await uow.Music.GetGuildSettingsAsync(guildId).ConfigureAwait(false);
-
-            if (settings == null)
-            {
-                await uow.Guilds.EnsureExistsAsync(guildId).ConfigureAwait(false);
-                settings = new GuildMusicSettingsEntity
-                {
-                    GuildId = guildId,
-                    Volume = _musicOptions.DefaultVolume
-                };
-                uow.Music.AddGuildSettings(settings);
-                await uow.SaveChangesAsync().ConfigureAwait(false);
-                _logger.LogInformation("Created default music settings for Guild {GuildId}", guildId);
-            }
-
-            _memoryCache.Set(cacheKey, settings);
-
-            return settings;
-        }
-        finally
-        {
-            guildLock.Release();
-            _settingsLocks.TryRemove(guildId, out _);
-        }
-    }
-
     public async Task AddSongToHistoryAsync(ulong guildId, ITrackQueueItem queueItem)
     {
         if (queueItem.Track?.Uri is null)
@@ -85,8 +42,6 @@ public class MusicHistoryService
             _logger.LogWarning("Cannot add track to history: Track or URI is null. Guild: {GuildId}", guildId);
             return;
         }
-
-        await GetSettingsAsync(guildId).ConfigureAwait(false);
 
         var requesterId = 0UL;
         var customQueueItem = queueItem.As<CustomTrackQueueItem>();
@@ -101,9 +56,6 @@ public class MusicHistoryService
 
         try
         {
-            await uow.Users.EnsureExistsAsync(requesterId).ConfigureAwait(false);
-            await uow.Guilds.EnsureExistsAsync(guildId).ConfigureAwait(false);
-
             var trackUri = queueItem.Track.Uri.ToString();
             var track = await uow.Music.GetTrackByUriAsync(trackUri).ConfigureAwait(false);
             if (track == null)
@@ -156,8 +108,23 @@ public class MusicHistoryService
 
     public async Task<float> GetGuildVolumeAsync(ulong guildId)
     {
-        var settings = await GetSettingsAsync(guildId).ConfigureAwait(false);
-        return settings.Volume;
+        var cacheKey = $"{SettingsCachePrefix}{guildId}";
+        if (_memoryCache.TryGetValue(cacheKey, out float cachedVolume)) return cachedVolume;
+        var guildLock = _settingsLocks.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
+        await guildLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_memoryCache.TryGetValue(cacheKey, out cachedVolume)) return cachedVolume;
+            await using var uow = await _uowFactory.CreateAsync().ConfigureAwait(false);
+            var guild = await uow.Guilds.GetAsync(guildId).ConfigureAwait(false);
+            var volume = guild?.Music.Volume ?? _musicOptions.DefaultVolume;
+            _memoryCache.Set(cacheKey, volume, SettingsCacheDuration);
+            return volume;
+        }
+        finally
+        {
+            guildLock.Release();
+        }
     }
 
     public async Task SetGuildVolumeAsync(ulong guildId, double volume)
@@ -167,23 +134,18 @@ public class MusicHistoryService
 
         await using var uow = await _uowFactory.CreateAsync().ConfigureAwait(false);
 
-        var settings = await uow.Music.GetGuildSettingsAsync(guildId).ConfigureAwait(false);
-        if (settings == null)
-        {
-            await uow.Guilds.EnsureExistsAsync(guildId).ConfigureAwait(false);
-            settings = new GuildMusicSettingsEntity { GuildId = guildId, Volume = clampedVolume };
-            uow.Music.AddGuildSettings(settings);
-        }
-        else
-        {
-            settings.Volume = clampedVolume;
-        }
-
         try
         {
-            await uow.SaveChangesAsync().ConfigureAwait(false);
+            var affected = await uow.Guilds.ExecuteUpdateVolumeAsync(guildId, clampedVolume).ConfigureAwait(false);
+            if (affected == 0)
+            {
+                uow.Guilds.Add(new GuildEntity
+                    { Id = guildId, Music = new GuildMusicSettings { Volume = clampedVolume } });
+                await uow.SaveChangesAsync().ConfigureAwait(false);
+            }
+
             _logger.LogInformation("Set volume for Guild {GuildId} to {Volume}%.", guildId, clampedVolume * 100);
-            _memoryCache.Set(cacheKey, settings);
+            _memoryCache.Set(cacheKey, clampedVolume, SettingsCacheDuration);
         }
         catch (Exception ex)
         {

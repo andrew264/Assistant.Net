@@ -1,4 +1,5 @@
 using Assistant.Net.Data;
+using Assistant.Net.Data.Enums;
 using Assistant.Net.Data.Repositories.Impl;
 using Assistant.Net.Data.Repositories.Interfaces;
 using Assistant.Net.Options;
@@ -82,10 +83,14 @@ builder.Services.AddSingleton(provider =>
             UseCompiledLambda = true
         }));
 
-builder.Services.AddDbContextFactory<AssistantDbContext>((provider, options) =>
+builder.Services.AddPooledDbContextFactory<AssistantDbContext>((provider, options) =>
 {
     var dbOptions = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
-    options.UseNpgsql(dbOptions.ConnectionString);
+    options.UseNpgsql(dbOptions.ConnectionString, npgsql =>
+    {
+        npgsql.SetPostgresVersion(18, 0);
+        npgsql.MapEnum<GameType>();
+    });
 });
 
 builder.Services.AddSingleton<IUnitOfWorkFactory, UnitOfWorkFactory>();
@@ -137,7 +142,6 @@ builder.Services.AddSingleton<GameStatsService>();
 builder.Services.AddSingleton<MusicHistoryService>();
 builder.Services.AddSingleton<PlaylistService>();
 builder.Services.AddSingleton<UserService>();
-builder.Services.AddSingleton<GuildService>();
 builder.Services.AddSingleton<GameSessionService>();
 builder.Services.AddHostedService<GameTimeoutSweeperService>();
 builder.Services.AddSingleton<PollService>();
@@ -177,18 +181,15 @@ builder.Services.AddHostedService<ReminderWorker>();
 var app = builder.Build();
 
 // Ensure DB Creation
-using (var scope = app.Services.CreateScope())
+try
 {
-    var provider = scope.ServiceProvider;
-    var dbContext = provider.GetRequiredService<AssistantDbContext>();
-    try
-    {
-        await dbContext.Database.MigrateAsync();
-    }
-    catch (Exception ex)
-    {
-        Log.Fatal(ex, "Failed to connect to or create the database.");
-    }
+    var dbFactory = app.Services.GetRequiredService<IDbContextFactory<AssistantDbContext>>();
+    await using var dbContext = await dbFactory.CreateDbContextAsync();
+    await dbContext.Database.MigrateAsync();
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "Failed to connect to or create the database.");
 }
 
 await app.RunAsync();

@@ -29,7 +29,7 @@ public partial class TunnelService(
     private const int ConsecutiveFailureThreshold = 3;
     private static readonly TimeSpan MappingRetention = TimeSpan.FromDays(30);
     private static readonly TimeSpan CleanupInterval = TimeSpan.FromHours(12);
-    private readonly ConcurrentDictionary<int, int> _endpointFailureCounts = new();
+    private readonly ConcurrentDictionary<(int TunnelId, ulong ChannelId), int> _endpointFailureCounts = new();
 
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly ConcurrentDictionary<int, Channel<Func<Task>>> _tunnelQueues = new();
@@ -249,7 +249,7 @@ public partial class TunnelService(
         TunnelEntity tunnel,
         SocketGuildChannel sourceChannel,
         SocketMessage message,
-        List<TunnelEndpointEntity> targets)
+        List<TunnelEndpoint> targets)
     {
         var avatarUrl = (message.Author as IGuildUser)?.GetGuildAvatarUrl(size: 512)
                         ?? message.Author.GetDisplayAvatarUrl(size: 512)
@@ -329,10 +329,10 @@ public partial class TunnelService(
         }
     }
 
-    private async Task<(TunnelEndpointEntity Endpoint, ulong? RelayedMessageId)> RelayToSingleTargetAsync(
+    private async Task<(TunnelEndpoint Endpoint, ulong? RelayedMessageId)> RelayToSingleTargetAsync(
         TunnelEntity tunnel,
         SocketGuildChannel sourceChannel,
-        TunnelEndpointEntity target,
+        TunnelEndpoint target,
         SocketMessage message,
         string avatarUrl,
         ReplyContext? replyContext,
@@ -436,7 +436,7 @@ public partial class TunnelService(
                 ).ConfigureAwait(false);
             }
 
-            _endpointFailureCounts.TryRemove(target.Id, out _);
+            _endpointFailureCounts.TryRemove((tunnel.Id, target.ChannelId), out _);
             return (target, relayedMsgId);
         }
         catch (HttpException ex) when (ex.HttpCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
@@ -591,14 +591,15 @@ public partial class TunnelService(
         await uow.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private async Task RecordEndpointFailureAsync(int tunnelId, TunnelEndpointEntity endpoint, string reason,
+    private async Task RecordEndpointFailureAsync(int tunnelId, TunnelEndpoint endpoint, string reason,
         bool immediate = false)
     {
-        var count = _endpointFailureCounts.AddOrUpdate(endpoint.Id, 1, (_, c) => c + 1);
+        var key = (tunnelId, endpoint.ChannelId);
+        var count = _endpointFailureCounts.AddOrUpdate(key, 1, (_, c) => c + 1);
         if (!immediate && count < ConsecutiveFailureThreshold) return;
 
-        _endpointFailureCounts.TryRemove(endpoint.Id, out _);
-        await configService.DisableEndpointDueToErrorAsync(tunnelId, endpoint.Id, reason).ConfigureAwait(false);
+        _endpointFailureCounts.TryRemove(key, out _);
+        await configService.DisableEndpointDueToErrorAsync(tunnelId, endpoint.ChannelId, reason).ConfigureAwait(false);
     }
 
     private async Task<ReplyContext?> ResolveReplyContextAsync(int tunnelId, SocketMessage message)

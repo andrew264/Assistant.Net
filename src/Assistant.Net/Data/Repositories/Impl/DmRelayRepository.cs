@@ -6,17 +6,19 @@ namespace Assistant.Net.Data.Repositories.Impl;
 
 public class DmRelayRepository(AssistantDbContext context) : IDmRelayRepository
 {
-    public async Task<DmRelayChannelEntity?> GetChannelAsync(ulong userId) =>
-        await context.DmRelayChannels.FindAsync(userId).ConfigureAwait(false);
+    public async Task<ulong?> GetChannelIdAsync(ulong userId) => await context.Users.AsNoTracking()
+        .Where(u => u.Id == userId).Select(u => u.DmRelayChannelId).FirstOrDefaultAsync().ConfigureAwait(false);
 
-    public async Task<DmRelayChannelEntity?> GetChannelByDiscordIdAsync(ulong channelId)
-    {
-        return await context.DmRelayChannels.FirstOrDefaultAsync(c => c.ChannelId == channelId).ConfigureAwait(false);
-    }
+    public async Task<ulong?> GetUserIdByChannelIdAsync(ulong channelId) => await context.Users.AsNoTracking()
+        .Where(u => u.DmRelayChannelId == channelId).Select(u => (ulong?)u.Id).FirstOrDefaultAsync()
+        .ConfigureAwait(false);
 
-    public void AddChannel(DmRelayChannelEntity channel)
+    public async Task UpsertChannelAsync(ulong userId, ulong channelId)
     {
-        context.DmRelayChannels.Add(channel);
+        await context.Database.ExecuteSqlAsync($"""
+                                                INSERT INTO "Users" ("Id", "DmRelayChannelId") VALUES ({userId}, {channelId})
+                                                ON CONFLICT ("Id") DO UPDATE SET "DmRelayChannelId" = EXCLUDED."DmRelayChannelId"
+                                                """).ConfigureAwait(false);
     }
 
     public async Task<DmRelayMappingEntity?> GetMappingByRelayIdAsync(ulong relayMessageId)

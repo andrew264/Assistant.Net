@@ -104,7 +104,6 @@ public class DmRelayService(
 
                 // Map this new edit notification message so the owner can reply to it as well
                 await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-                await uow.Users.EnsureExistsAsync(after.Author.Id).ConfigureAwait(false);
                 uow.DmRelay.AddMapping(new DmRelayMappingEntity
                 {
                     UserId = after.Author.Id,
@@ -190,7 +189,6 @@ public class DmRelayService(
                 .ConfigureAwait(false);
 
             await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-            await uow.Users.EnsureExistsAsync(message.Author.Id).ConfigureAwait(false);
 
             uow.DmRelay.AddMapping(new DmRelayMappingEntity
             {
@@ -224,15 +222,15 @@ public class DmRelayService(
     private async Task ProcessOwnerRelayMessageAsync(SocketMessage message, SocketTextChannel textChannel)
     {
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var channelRecord = await uow.DmRelay.GetChannelByDiscordIdAsync(textChannel.Id).ConfigureAwait(false);
+        var userIdOpt = await uow.DmRelay.GetUserIdByChannelIdAsync(textChannel.Id).ConfigureAwait(false);
 
-        if (channelRecord == null)
+        if (!userIdOpt.HasValue)
         {
             logger.LogWarning("Could not find mapped UserID for relay channel {ChannelId}", textChannel.Id);
             return;
         }
 
-        var userId = channelRecord.UserId;
+        var userId = userIdOpt.Value;
         var user = client.GetUser(userId);
 
         if (user == null)
@@ -317,13 +315,13 @@ public class DmRelayService(
         }
 
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var channelRecord = await uow.DmRelay.GetChannelAsync(user.Id).ConfigureAwait(false);
+        var channelId = await uow.DmRelay.GetChannelIdAsync(user.Id).ConfigureAwait(false);
         SocketTextChannel? targetChannel = null;
 
-        if (channelRecord != null)
+        if (channelId.HasValue)
             targetChannel = categoryChannel.Channels
                 .OfType<SocketTextChannel>()
-                .FirstOrDefault(c => c.Id == channelRecord.ChannelId);
+                .FirstOrDefault(c => c.Id == channelId.Value);
 
         if (targetChannel != null)
             return await webhookService.GetOrCreateWebhookClientAsync(targetChannel.Id).ConfigureAwait(false);
@@ -387,14 +385,7 @@ public class DmRelayService(
                 }
             }
 
-            await uow.Users.EnsureExistsAsync(user.Id).ConfigureAwait(false);
-            var channelRecord = await uow.DmRelay.GetChannelAsync(user.Id).ConfigureAwait(false);
-
-            if (channelRecord == null)
-                uow.DmRelay.AddChannel(new DmRelayChannelEntity { UserId = user.Id, ChannelId = targetChannel.Id });
-            else
-                channelRecord.ChannelId = targetChannel.Id;
-            await uow.SaveChangesAsync().ConfigureAwait(false);
+            await uow.DmRelay.UpsertChannelAsync(user.Id, targetChannel.Id).ConfigureAwait(false);
 
             logger.LogInformation("Created relay channel {ChannelName} ({ChannelId}) for user {User} ({UserId})",
                 targetChannel.Name, targetChannel.Id, user.Username, user.Id);

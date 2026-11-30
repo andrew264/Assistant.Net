@@ -105,7 +105,6 @@ public class DmRelayModule(
                     avatarUrl: Context.User.GetDisplayAvatarUrl() ?? Context.User.GetDefaultAvatarUrl())
                 .ConfigureAwait(false);
             await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-            await uow.Users.EnsureExistsAsync(recipientUser.Id).ConfigureAwait(false);
             uow.DmRelay.AddMapping(new DmRelayMappingEntity
             {
                 UserId = recipientUser.Id,

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using Assistant.Net.Data.Entities;
 using Assistant.Net.Models.Lyrics;
 using Assistant.Net.Models.Music;
 using Assistant.Net.Services.Music.Logic;
@@ -15,7 +14,6 @@ public static class MusicUiFactory
     private const string NpCustomIdPrefix = "np";
     private const string LyricsPageButtonPrefix = "lyrics_page";
     private const int QueueItemsPerPage = 10;
-    private const int PlaylistItemsPerPage = 10;
     private const int WrappedItemsPerPage = 5;
 
     public static (MessageComponent? Components, string? ErrorMessage) BuildQueueComponents(
@@ -244,7 +242,7 @@ public static class MusicUiFactory
         return new ComponentBuilderV2(container).Build();
     }
 
-    public static MessageComponent BuildAddToPlaylistMenu(List<PlaylistEntity> playlists, string songTitle)
+    public static MessageComponent BuildAddToPlaylistMenu(List<PlaylistSummary> playlists, string songTitle)
     {
         var container = new ContainerBuilder()
             .WithTextDisplay(new TextDisplayBuilder("## Add to Playlist"))
@@ -256,7 +254,7 @@ public static class MusicUiFactory
             var options = playlists.Select(p => new SelectMenuOptionBuilder()
                 .WithLabel(p.Name.Truncate(50))
                 .WithValue(p.Id.ToString())
-                .WithDescription($"{p.Items.Count} songs")
+                .WithDescription($"{p.SongCount} songs")
             ).Take(25).ToList();
 
             container.WithActionRow(new ActionRowBuilder()
@@ -286,68 +284,6 @@ public static class MusicUiFactory
                 new TextDisplayBuilder(
                     $"✅ Added **{songTitle.Truncate(50)}** to **{playlistName}**!"));
         return new ComponentBuilderV2(container).Build();
-    }
-
-    public static (MessageComponent? Components, string? ErrorMessage) BuildShowPlaylistResponse(
-        PlaylistEntity playlist,
-        int currentPage, IUser requester)
-    {
-        var totalSongs = playlist.Items.Count;
-        if (totalSongs == 0)
-        {
-            var emptyContainer = new ContainerBuilder()
-                .WithTextDisplay(new TextDisplayBuilder($"**🎵 Playlist: {playlist.Name.Truncate(100)}**"))
-                .WithTextDisplay(new TextDisplayBuilder("*This playlist is empty.*"));
-            return (new ComponentBuilderV2(emptyContainer).Build(), null);
-        }
-
-        var totalPages = (int)Math.Ceiling((double)totalSongs / PlaylistItemsPerPage);
-        currentPage = Math.Clamp(currentPage, 1, totalPages);
-
-        var container = new ContainerBuilder()
-            .WithTextDisplay(new TextDisplayBuilder($"**🎵 Playlist: {playlist.Name.Truncate(100)}**"))
-            .WithTextDisplay(new TextDisplayBuilder($"*Created by {requester.Mention}*"))
-            .WithSeparator();
-
-        var songsOnPage = playlist.Items
-            .OrderBy(i => i.Position)
-            .Skip((currentPage - 1) * PlaylistItemsPerPage)
-            .Take(PlaylistItemsPerPage)
-            .ToList();
-
-        var songListBuilder = new StringBuilder();
-        for (var i = 0; i < songsOnPage.Count; i++)
-        {
-            var song = songsOnPage[i].Track;
-            var overallIndex = (currentPage - 1) * PlaylistItemsPerPage + i + 1;
-            songListBuilder.AppendLine(
-                $"{overallIndex}. {song.Title.AsMarkdownLink(song.Uri).Truncate(80)} (`{TimeSpan.FromSeconds(song.Duration):mm\\:ss}`)");
-        }
-
-        container.WithTextDisplay(new TextDisplayBuilder(songListBuilder.ToString()));
-        container.WithSeparator();
-
-        var footerText =
-            $"Page {currentPage}/{totalPages}  •  {totalSongs} Songs  •  Updated {playlist.CreatedAt.GetRelativeTime()}";
-        container.WithTextDisplay(new TextDisplayBuilder(footerText));
-
-        container.WithActionRow(new ActionRowBuilder().WithComponents([
-            new ButtonBuilder("Previous", $"playlist:show_prev:{requester.Id}:{playlist.Name}:{currentPage}",
-                    ButtonStyle.Secondary)
-                .WithEmote(new Emoji("◀"))
-                .WithDisabled(currentPage == 1),
-            new ButtonBuilder("Next", $"playlist:show_next:{requester.Id}:{playlist.Name}:{currentPage}",
-                    ButtonStyle.Secondary)
-                .WithEmote(new Emoji("▶"))
-                .WithDisabled(currentPage == totalPages),
-            new ButtonBuilder("Shuffle", $"playlist:action_shuffle:{requester.Id}:{playlist.Name}")
-                .WithEmote(new Emoji("🔀")),
-            new ButtonBuilder("Play", $"playlist:action_play:{requester.Id}:{playlist.Name}",
-                    ButtonStyle.Success)
-                .WithEmote(new Emoji("▶️"))
-        ]));
-
-        return (new ComponentBuilderV2(container).Build(), null);
     }
 
     public static MessageComponent BuildLyricsPage(GeniusSong song, List<string> lyricsChunks,

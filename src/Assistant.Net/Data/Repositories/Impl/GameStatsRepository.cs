@@ -1,4 +1,5 @@
 using Assistant.Net.Data.Entities;
+using Assistant.Net.Data.Enums;
 using Assistant.Net.Data.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,7 +16,7 @@ public class GameStatsRepository(AssistantDbContext context) : IGameStatsReposit
             .ConfigureAwait(false);
     }
 
-    public async Task<Dictionary<ulong, GameStatEntity>> GetOrCreateStatsAsync(ulong guildId, int gameType,
+    public async Task<Dictionary<ulong, GameStatEntity>> GetOrCreateStatsAsync(ulong guildId, GameType gameType,
         IEnumerable<ulong> userIds)
     {
         var distinctIds = userIds.Distinct().ToList();
@@ -35,10 +36,7 @@ public class GameStatsRepository(AssistantDbContext context) : IGameStatsReposit
                 UserId = id,
                 GuildId = guildId,
                 GameType = gameType,
-                Elo = 1000.0,
-                Wins = 0,
-                Losses = 0,
-                Ties = 0
+                Record = new MatchRecord()
             };
 
             context.GameStats.Add(newStat);
@@ -48,12 +46,12 @@ public class GameStatsRepository(AssistantDbContext context) : IGameStatsReposit
         return statsDict;
     }
 
-    public async Task<List<GameStatEntity>> GetLeaderboardAsync(ulong guildId, int gameType, int limit)
+    public async Task<List<GameStatEntity>> GetLeaderboardAsync(ulong guildId, GameType gameType, int limit)
     {
         return await context.GameStats
             .AsNoTracking()
             .Where(g => g.GuildId == guildId && g.GameType == gameType)
-            .OrderByDescending(g => g.Elo)
+            .OrderByDescending(g => g.Record.Elo)
             .Take(limit)
             .ToListAsync()
             .ConfigureAwait(false);

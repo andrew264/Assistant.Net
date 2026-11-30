@@ -8,12 +8,9 @@ public interface ITunnelRepository
     Task<TunnelEntity?> GetByIdAsync(int tunnelId, bool asNoTracking = true);
     Task<List<TunnelEntity>> GetByGuildIdAsync(ulong guildId);
     Task<List<TunnelEntity>> GetByChannelIdAsync(ulong channelId, bool asNoTracking = true);
-    Task<bool> EndpointExistsAsync(int tunnelId, ulong channelId);
 
     void Add(TunnelEntity tunnel);
     void Remove(TunnelEntity tunnel);
-    void AddEndpoint(TunnelEndpointEntity endpoint);
-    void RemoveEndpoint(TunnelEndpointEntity endpoint);
 
     void AddMappings(IEnumerable<TunnelMessageMappingEntity> mappings);
     Task<List<TunnelMessageMappingEntity>> GetRelayedByOriginAsync(int tunnelId, ulong originMessageId);

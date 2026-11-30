@@ -8,16 +8,17 @@ public static class LoggingUiBuilder
 {
     public const string IdConfigOpen = "log:cfg:open";
 
-    public static MessageComponent BuildDashboard(List<LogSettingsEntity> configs)
+    public static MessageComponent BuildDashboard(GuildLoggingSettings settings)
     {
         var container = new ContainerBuilder();
         container.WithTextDisplay(new TextDisplayBuilder("# Logging Configuration"));
         container.WithSeparator();
 
-        foreach (var config in configs)
+        foreach (var logType in Enum.GetValues<LogType>())
         {
-            var typeStr = config.LogType.ToString();
-            var emoji = GetLogTypeEmoji(config.LogType);
+            var config = settings.Get(logType);
+            var typeStr = logType.ToString();
+            var emoji = GetLogTypeEmoji(logType);
             var statusEmoji = config.IsEnabled ? "✅" : "❌";
             var statusText = config.IsEnabled ? "Enabled" : "Disabled";
 

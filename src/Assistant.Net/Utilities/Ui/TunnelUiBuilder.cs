@@ -102,13 +102,13 @@ public static class TunnelUiBuilder
         TunnelEntity tunnel,
         DiscordSocketClient client,
         ulong currentGuildId,
-        List<TunnelEndpointEntity> localManageableEndpoints,
-        int selectedEndpointId,
+        List<TunnelEndpoint> localManageableEndpoints,
+        ulong selectedChannelId,
         bool canCloseTunnel,
         bool confirmDelete = false,
         string? statusMessage = null)
     {
-        var selectedEndpoint = localManageableEndpoints.FirstOrDefault(e => e.Id == selectedEndpointId)
+        var selectedEndpoint = localManageableEndpoints.FirstOrDefault(e => e.ChannelId == selectedChannelId)
                                ?? localManageableEndpoints.FirstOrDefault();
 
         var container = new ContainerBuilder()
@@ -138,7 +138,7 @@ public static class TunnelUiBuilder
                 : string.IsNullOrWhiteSpace(ep.DisabledReason)
                     ? "Paused"
                     : $"Paused ({ep.DisabledReason})";
-            var marker = selectedEndpoint?.Id == ep.Id ? " *(selected)*" : "";
+            var marker = selectedEndpoint?.ChannelId == ep.ChannelId ? " *(selected)*" : "";
             endpointsSb.AppendLine($"- {label} — {mode} | {state}{marker}");
         }
 
@@ -162,10 +162,10 @@ public static class TunnelUiBuilder
                 var chName = ResolveShortChannelName(ep, client);
                 return new SelectMenuOptionBuilder()
                     .WithLabel($"#{chName}".Truncate(100))
-                    .WithValue(ep.Id.ToString())
+                    .WithValue(ep.ChannelId.ToString())
                     .WithDescription(
                         $"{TunnelConfigService.FormatMode(ep.Mode)} | {(ep.IsEnabled ? "Active" : "Paused")}")
-                    .WithDefault(ep.Id == selectedEndpoint.Id);
+                    .WithDefault(ep.ChannelId == selectedEndpoint.ChannelId);
             }).ToList();
 
             container.WithActionRow(new ActionRowBuilder()
@@ -181,14 +181,14 @@ public static class TunnelUiBuilder
             container.WithActionRow(new ActionRowBuilder()
                 .WithButton(
                     selectedEndpoint.IsEnabled ? $"Pause #{chName}" : $"Resume #{chName}",
-                    $"{IdEndpointToggle}:{tunnel.Id}:{selectedEndpoint.Id}",
+                    $"{IdEndpointToggle}:{tunnel.Id}:{selectedEndpoint.ChannelId}",
                     selectedEndpoint.IsEnabled ? ButtonStyle.Secondary : ButtonStyle.Success)
                 .WithButton(
                     $"Mode: {TunnelConfigService.FormatMode(selectedEndpoint.Mode)}",
-                    $"{IdEndpointMode}:{tunnel.Id}:{selectedEndpoint.Id}")
+                    $"{IdEndpointMode}:{tunnel.Id}:{selectedEndpoint.ChannelId}")
                 .WithButton(
                     "Leave Tunnel",
-                    $"{IdEndpointLeave}:{tunnel.Id}:{selectedEndpoint.Id}",
+                    $"{IdEndpointLeave}:{tunnel.Id}:{selectedEndpoint.ChannelId}",
                     ButtonStyle.Danger));
         }
 
@@ -235,7 +235,7 @@ public static class TunnelUiBuilder
         return summary;
     }
 
-    private static string ResolveEndpointLabel(TunnelEndpointEntity endpoint, DiscordSocketClient client,
+    private static string ResolveEndpointLabel(TunnelEndpoint endpoint, DiscordSocketClient client,
         ulong currentGuildId)
     {
         var channelName = ResolveShortChannelName(endpoint, client);
@@ -246,6 +246,6 @@ public static class TunnelUiBuilder
         return $"`#{channelName}` (**{guildName}**)";
     }
 
-    private static string ResolveShortChannelName(TunnelEndpointEntity endpoint, DiscordSocketClient client) =>
+    private static string ResolveShortChannelName(TunnelEndpoint endpoint, DiscordSocketClient client) =>
         (client.GetChannel(endpoint.ChannelId) as SocketGuildChannel)?.Name ?? endpoint.ChannelId.ToString();
 }

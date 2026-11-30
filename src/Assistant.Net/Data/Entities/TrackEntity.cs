@@ -1,11 +1,9 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using Microsoft.EntityFrameworkCore;
 
 namespace Assistant.Net.Data.Entities;
 
 [Table("Tracks")]
-[Index(nameof(Uri), IsUnique = true)]
 public class TrackEntity
 {
     [Key]

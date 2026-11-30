@@ -157,18 +157,18 @@ public class ReminderModule(ReminderService reminderService)
             var container = new ContainerBuilder()
                 .WithTextDisplay(new TextDisplayBuilder("# ✅ Reminder Set!"))
                 .WithTextDisplay(new TextDisplayBuilder(
-                    $"I will remind {targetDisplay} {reminder.TriggerTime.GetRelativeTime()}."))
+                    $"I will remind {targetDisplay} {reminder.Schedule.TriggerTime.GetRelativeTime()}."))
                 .WithSeparator()
                 .WithTextDisplay(new TextDisplayBuilder($"**Message:** \"{reminder.Message.Truncate(500)}\""))
                 .WithTextDisplay(new TextDisplayBuilder($"**ID:** `{reminder.Id}`"))
                 .WithTextDisplay(
-                    new TextDisplayBuilder($"**Time:** {reminder.TriggerTime.GetLongDateTime()}"));
+                    new TextDisplayBuilder($"**Time:** {reminder.Schedule.TriggerTime.GetLongDateTime()}"));
 
             if (!string.IsNullOrWhiteSpace(reminder.Title))
                 container.WithTextDisplay(new TextDisplayBuilder($"**Title:** {reminder.Title}"));
 
-            if (reminder.Recurrence != null)
-                container.WithTextDisplay(new TextDisplayBuilder($"**Repeats:** {reminder.Recurrence}"));
+            if (reminder.Schedule.Recurrence != null)
+                container.WithTextDisplay(new TextDisplayBuilder($"**Repeats:** {reminder.Schedule.Recurrence}"));
 
             var components = new ComponentBuilderV2().WithContainer(container).Build();
 
@@ -271,7 +271,7 @@ public class ReminderModule(ReminderService reminderService)
         }
 
         var (success, _, updatedReminder) = await reminderService.EditReminderAsync(
-            Context.User.Id, reminderId, isActive: !reminder.IsActive).ConfigureAwait(false);
+            Context.User.Id, reminderId, isActive: !reminder.Schedule.IsActive).ConfigureAwait(false);
 
         if (!success || updatedReminder == null)
         {
@@ -297,7 +297,7 @@ public class ReminderModule(ReminderService reminderService)
             return;
         }
 
-        var rec = reminder.Recurrence ?? "none";
+        var rec = reminder.Schedule.Recurrence ?? "none";
         var radioOptions = new List<RadioGroupOptionProperties>
         {
             new() { Label = "None", Value = "none", IsDefault = rec == "none" },

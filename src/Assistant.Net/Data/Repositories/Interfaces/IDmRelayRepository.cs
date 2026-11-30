@@ -4,9 +4,9 @@ namespace Assistant.Net.Data.Repositories.Interfaces;
 
 public interface IDmRelayRepository
 {
-    Task<DmRelayChannelEntity?> GetChannelAsync(ulong userId);
-    Task<DmRelayChannelEntity?> GetChannelByDiscordIdAsync(ulong channelId);
-    void AddChannel(DmRelayChannelEntity channel);
+    Task<ulong?> GetChannelIdAsync(ulong userId);
+    Task<ulong?> GetUserIdByChannelIdAsync(ulong channelId);
+    Task UpsertChannelAsync(ulong userId, ulong channelId);
 
     Task<DmRelayMappingEntity?> GetMappingByRelayIdAsync(ulong relayMessageId);
     void AddMapping(DmRelayMappingEntity mapping);

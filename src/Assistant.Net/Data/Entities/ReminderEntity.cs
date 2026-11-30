@@ -12,23 +12,32 @@ public class ReminderEntity
 
     public ulong CreatorId { get; set; }
 
-    [ForeignKey(nameof(CreatorId))] public UserEntity Creator { get; set; } = null!;
-
     public ulong? TargetUserId { get; set; }
 
-    [ForeignKey(nameof(TargetUserId))] public UserEntity? TargetUser { get; set; }
-
     public ulong GuildId { get; set; }
-
-    [ForeignKey(nameof(GuildId))] public GuildEntity Guild { get; set; } = null!;
 
     public ulong ChannelId { get; set; }
 
     [Required] [MaxLength(2000)] public string Message { get; set; } = null!;
 
-    public DateTime TriggerTime { get; set; }
+    [MaxLength(200)]
+    public string? Title
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public bool IsDm { get; set; }
+
+    public ReminderSchedule Schedule { get; set; } = new();
+}
+
+[ComplexType]
+public class ReminderSchedule
+{
+    public DateTime TriggerTime { get; set; }
 
     [MaxLength(50)]
     public string? Recurrence
@@ -39,16 +48,7 @@ public class ReminderEntity
             : value.ToLowerInvariant();
     }
 
-    [MaxLength(200)]
-    public string? Title
-    {
-        get;
-        set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    }
-
     public DateTime? LastTriggered { get; set; }
 
     public bool IsActive { get; set; }
-
-    public bool IsDm { get; set; }
 }

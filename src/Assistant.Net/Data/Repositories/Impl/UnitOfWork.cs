@@ -11,7 +11,6 @@ public class UnitOfWork(AssistantDbContext context) : IUnitOfWork
     public IPlaylistRepository Playlists => field ??= new PlaylistRepository(context);
     public IReminderRepository Reminders => field ??= new ReminderRepository(context);
     public IStarboardRepository Starboard => field ??= new StarboardRepository(context);
-    public ILoggingConfigRepository Logging => field ??= new LoggingConfigRepository(context);
     public IDmRelayRepository DmRelay => field ??= new DmRelayRepository(context);
     public ITunnelRepository Tunnels => field ??= new TunnelRepository(context);
 

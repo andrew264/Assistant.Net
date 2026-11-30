@@ -1,0 +1,6 @@
+{
+  "project": "src/Assistant.Net",
+  "startupProject": "src/Assistant.Net",
+  "framework": "net11.0",
+  "context": "AssistantDbContext"
+}

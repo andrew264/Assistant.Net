@@ -1,5 +1,6 @@
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Repositories.Interfaces;
+using Assistant.Net.Models.Music;
 using Microsoft.EntityFrameworkCore;
 
 namespace Assistant.Net.Data.Repositories.Impl;
@@ -45,14 +46,13 @@ public class PlaylistRepository(AssistantDbContext context) : IPlaylistRepositor
             .ConfigureAwait(false);
     }
 
-    public async Task<List<PlaylistEntity>> GetAllAsync(ulong userId, ulong guildId)
+    public async Task<List<PlaylistSummary>> GetSummariesAsync(ulong userId, ulong guildId)
     {
         return await context.Playlists
             .AsNoTracking()
             .Where(p => p.UserId == userId && p.GuildId == guildId)
             .OrderBy(p => p.Name)
-            .Include(p => p.Items)
-            .AsSplitQuery()
+            .Select(p => new PlaylistSummary(p.Id, p.Name, p.CreatedAt, p.Items.Count))
             .ToListAsync()
             .ConfigureAwait(false);
     }
@@ -82,11 +82,6 @@ public class PlaylistRepository(AssistantDbContext context) : IPlaylistRepositor
     public void Remove(PlaylistEntity playlist)
     {
         context.Playlists.Remove(playlist);
-    }
-
-    public async Task<TrackEntity?> GetTrackByUriAsync(string trackUri)
-    {
-        return await context.Tracks.FirstOrDefaultAsync(t => t.Uri == trackUri).ConfigureAwait(false);
     }
 
     public async Task<Dictionary<string, TrackEntity>> GetTracksByUrisAsync(IEnumerable<string> trackUris)

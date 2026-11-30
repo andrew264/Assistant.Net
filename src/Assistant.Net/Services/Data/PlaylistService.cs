@@ -1,5 +1,6 @@
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Repositories.Interfaces;
+using Assistant.Net.Models.Music;
 using Lavalink4NET.Tracks;
 using Microsoft.Extensions.Logging;
 
@@ -24,9 +25,6 @@ public class PlaylistService(
             return new PlaylistCreationResult(false, "Playlist name must be between 1 and 100 characters.");
 
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-
-        await uow.Users.EnsureExistsAsync(userId).ConfigureAwait(false);
-        await uow.Guilds.EnsureExistsAsync(guildId).ConfigureAwait(false);
 
         var userPlaylistCount = await uow.Playlists.GetCountAsync(userId, guildId).ConfigureAwait(false);
 
@@ -208,10 +206,10 @@ public class PlaylistService(
         }
     }
 
-    public async Task<List<PlaylistEntity>> GetUserPlaylistsAsync(ulong userId, ulong guildId)
+    public async Task<List<PlaylistSummary>> GetUserPlaylistsAsync(ulong userId, ulong guildId)
     {
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        return await uow.Playlists.GetAllAsync(userId, guildId).ConfigureAwait(false);
+        return await uow.Playlists.GetSummariesAsync(userId, guildId).ConfigureAwait(false);
     }
 
     public async Task<List<string>> SearchUserPlaylistNamesAsync(ulong userId, ulong guildId, string searchTerm,
@@ -297,8 +295,6 @@ public class PlaylistService(
         var originalPlaylist = await uow.Playlists.GetAsync(senderId, guildId, playlistName).ConfigureAwait(false);
 
         if (originalPlaylist == null) return new PlaylistOperationResult(false, "Original playlist not found.");
-
-        await uow.Users.EnsureExistsAsync(recipientId).ConfigureAwait(false);
 
         var recipientPlaylistCount = await uow.Playlists.GetCountAsync(recipientId, guildId).ConfigureAwait(false);
 

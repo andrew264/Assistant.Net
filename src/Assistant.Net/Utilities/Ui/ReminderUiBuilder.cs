@@ -43,8 +43,10 @@ public static class ReminderUiBuilder
         foreach (var r in items)
         {
             var title = string.IsNullOrWhiteSpace(r.Title) ? $"Reminder `{r.Id}`" : $"**{r.Title}** (`{r.Id}`)";
-            var status = r.IsActive ? "Active" : "Paused";
-            var time = r.TriggerTime > DateTime.UtcNow ? r.TriggerTime.GetRelativeTime() : "Past Due / Pending";
+            var status = r.Schedule.IsActive ? "Active" : "Paused";
+            var time = r.Schedule.TriggerTime > DateTime.UtcNow
+                ? r.Schedule.TriggerTime.GetRelativeTime()
+                : "Past Due / Pending";
             var msg = r.Message.Truncate(60);
 
             var section = new SectionBuilder()
@@ -73,7 +75,7 @@ public static class ReminderUiBuilder
     public static MessageComponent BuildManageReminder(ReminderEntity reminder)
     {
         var container = new ContainerBuilder();
-        var statusText = reminder.IsActive ? "Active" : "Paused";
+        var statusText = reminder.Schedule.IsActive ? "Active" : "Paused";
 
         container.WithTextDisplay(new TextDisplayBuilder($"# Manage Reminder `{reminder.Id}`"));
         container.WithTextDisplay(new TextDisplayBuilder($"**Status:** {statusText}"));
@@ -84,10 +86,10 @@ public static class ReminderUiBuilder
             ? reminder.TargetUserId == reminder.CreatorId ? "DM to Self" : $"DM to <@{reminder.TargetUserId}>"
             : $"Channel <#{reminder.ChannelId}>";
 
-        var repeats = reminder.Recurrence ?? "None";
-        var nextTrigger = reminder.TriggerTime > DateTime.UtcNow
-            ? $"{reminder.TriggerTime.GetLongDateTime()} ({reminder.TriggerTime.GetRelativeTime()})"
-            : $"{reminder.TriggerTime.GetLongDateTime()} (Overdue/Pending)";
+        var repeats = reminder.Schedule.Recurrence ?? "None";
+        var nextTrigger = reminder.Schedule.TriggerTime > DateTime.UtcNow
+            ? $"{reminder.Schedule.TriggerTime.GetLongDateTime()} ({reminder.Schedule.TriggerTime.GetRelativeTime()})"
+            : $"{reminder.Schedule.TriggerTime.GetLongDateTime()} (Overdue/Pending)";
 
         container.WithTextDisplay(new TextDisplayBuilder($"**Title:** {title}"));
         container.WithTextDisplay(new TextDisplayBuilder($"**Message:**\n> {reminder.Message}"));
@@ -96,13 +98,13 @@ public static class ReminderUiBuilder
         container.WithTextDisplay(new TextDisplayBuilder($"**Target:** {target}"));
         container.WithSeparator();
 
-        var toggleLabel = reminder.IsActive ? "Pause" : "Resume";
-        var toggleStyle = reminder.IsActive ? ButtonStyle.Secondary : ButtonStyle.Success;
+        var toggleLabel = reminder.Schedule.IsActive ? "Pause" : "Resume";
+        var toggleStyle = reminder.Schedule.IsActive ? ButtonStyle.Secondary : ButtonStyle.Success;
 
         container.WithActionRow(new ActionRowBuilder()
             .WithButton("Edit Details", $"{IdEditModal}:{reminder.Id}", ButtonStyle.Primary, new Emoji("📝"))
             .WithButton(toggleLabel, $"{IdToggle}:{reminder.Id}", toggleStyle,
-                new Emoji(reminder.IsActive ? "⏸️" : "▶️"))
+                new Emoji(reminder.Schedule.IsActive ? "⏸️" : "▶️"))
             .WithButton("Delete", $"{IdDelete}:{reminder.Id}", ButtonStyle.Danger, new Emoji("🗑️"))
         );
 

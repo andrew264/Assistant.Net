@@ -87,15 +87,15 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(tunnel);
-        var defaultEndpointId = localEndpoints.FirstOrDefault(e => e.ChannelId == targetChannel.Id)?.Id
-                                ?? localEndpoints.FirstOrDefault()?.Id ?? 0;
+        var defaultChannelId = localEndpoints.FirstOrDefault(e => e.ChannelId == targetChannel.Id)?.ChannelId
+                               ?? localEndpoints.FirstOrDefault()?.ChannelId ?? 0;
 
         var components = TunnelUiBuilder.BuildTunnelDetail(
             tunnel,
             client,
             Context.Guild.Id,
             localEndpoints,
-            defaultEndpointId,
+            defaultChannelId,
             CanCloseTunnel(tunnel),
             statusMessage: message);
 
@@ -137,8 +137,8 @@ public class TunnelModule(
             return;
         }
 
-        var defaultEndpointId = ResolveDefaultEndpointId(localEndpoints);
-        await UpdateTunnelDetailAsync(tunnel, localEndpoints, defaultEndpointId).ConfigureAwait(false);
+        var defaultChannelId = ResolveDefaultChannelId(localEndpoints);
+        await UpdateTunnelDetailAsync(tunnel, localEndpoints, defaultChannelId).ConfigureAwait(false);
     }
 
     [ComponentInteraction(TunnelUiBuilder.IdBack, true)]
@@ -151,7 +151,7 @@ public class TunnelModule(
     [ComponentInteraction(TunnelUiBuilder.IdEndpointSelect + ":*", true)]
     public async Task HandleSelectEndpointAsync(int tunnelId, string[] selections)
     {
-        if (selections.Length == 0 || !int.TryParse(selections[0], out var endpointId)) return;
+        if (selections.Length == 0 || !ulong.TryParse(selections[0], out var channelId)) return;
 
         await DeferAsync(true).ConfigureAwait(false);
 
@@ -163,18 +163,18 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(tunnel);
-        if (localEndpoints.All(e => e.Id != endpointId))
+        if (localEndpoints.All(e => e.ChannelId != channelId))
         {
             await FollowupAsync("You do not have permissions to manage that channel.", ephemeral: true)
                 .ConfigureAwait(false);
             return;
         }
 
-        await UpdateTunnelDetailAsync(tunnel, localEndpoints, endpointId).ConfigureAwait(false);
+        await UpdateTunnelDetailAsync(tunnel, localEndpoints, channelId).ConfigureAwait(false);
     }
 
     [ComponentInteraction(TunnelUiBuilder.IdEndpointToggle + ":*:*", true)]
-    public async Task HandleToggleEndpointAsync(int tunnelId, int endpointId)
+    public async Task HandleToggleEndpointAsync(int tunnelId, ulong channelId)
     {
         await DeferAsync(true).ConfigureAwait(false);
 
@@ -185,7 +185,7 @@ public class TunnelModule(
             return;
         }
 
-        var (ok, err) = ValidateEndpointPermissions(tunnel, endpointId);
+        var (ok, err) = ValidateEndpointPermissions(tunnel, channelId);
         if (!ok)
         {
             await FollowupAsync(err, ephemeral: true).ConfigureAwait(false);
@@ -193,7 +193,7 @@ public class TunnelModule(
         }
 
         var (success, message, updated) =
-            await configService.ToggleEndpointEnabledAsync(tunnelId, endpointId).ConfigureAwait(false);
+            await configService.ToggleEndpointEnabledAsync(tunnelId, channelId).ConfigureAwait(false);
         if (!success || updated == null)
         {
             await FollowupAsync(message, ephemeral: true).ConfigureAwait(false);
@@ -201,12 +201,12 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(updated);
-        await UpdateTunnelDetailAsync(updated, localEndpoints, endpointId, statusMessage: message)
+        await UpdateTunnelDetailAsync(updated, localEndpoints, channelId, statusMessage: message)
             .ConfigureAwait(false);
     }
 
     [ComponentInteraction(TunnelUiBuilder.IdEndpointMode + ":*:*", true)]
-    public async Task HandleCycleEndpointModeAsync(int tunnelId, int endpointId)
+    public async Task HandleCycleEndpointModeAsync(int tunnelId, ulong channelId)
     {
         await DeferAsync(true).ConfigureAwait(false);
 
@@ -217,7 +217,7 @@ public class TunnelModule(
             return;
         }
 
-        var (ok, err) = ValidateEndpointPermissions(tunnel, endpointId);
+        var (ok, err) = ValidateEndpointPermissions(tunnel, channelId);
         if (!ok)
         {
             await FollowupAsync(err, ephemeral: true).ConfigureAwait(false);
@@ -225,7 +225,7 @@ public class TunnelModule(
         }
 
         var (success, message, updated) =
-            await configService.CycleEndpointModeAsync(tunnelId, endpointId).ConfigureAwait(false);
+            await configService.CycleEndpointModeAsync(tunnelId, channelId).ConfigureAwait(false);
         if (!success || updated == null)
         {
             await FollowupAsync(message, ephemeral: true).ConfigureAwait(false);
@@ -233,12 +233,12 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(updated);
-        await UpdateTunnelDetailAsync(updated, localEndpoints, endpointId, statusMessage: message)
+        await UpdateTunnelDetailAsync(updated, localEndpoints, channelId, statusMessage: message)
             .ConfigureAwait(false);
     }
 
     [ComponentInteraction(TunnelUiBuilder.IdEndpointLeave + ":*:*", true)]
-    public async Task HandleLeaveEndpointAsync(int tunnelId, int endpointId)
+    public async Task HandleLeaveEndpointAsync(int tunnelId, ulong channelId)
     {
         await DeferAsync(true).ConfigureAwait(false);
 
@@ -249,7 +249,7 @@ public class TunnelModule(
             return;
         }
 
-        var (ok, err) = ValidateEndpointPermissions(tunnel, endpointId);
+        var (ok, err) = ValidateEndpointPermissions(tunnel, channelId);
         if (!ok)
         {
             await FollowupAsync(err, ephemeral: true).ConfigureAwait(false);
@@ -257,7 +257,7 @@ public class TunnelModule(
         }
 
         var (success, wasClosed, message, updated) =
-            await configService.RemoveEndpointAsync(tunnelId, endpointId).ConfigureAwait(false);
+            await configService.RemoveEndpointAsync(tunnelId, channelId).ConfigureAwait(false);
         if (!success)
         {
             await FollowupAsync(message, ephemeral: true).ConfigureAwait(false);
@@ -277,7 +277,7 @@ public class TunnelModule(
             return;
         }
 
-        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultEndpointId(localEndpoints),
+        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultChannelId(localEndpoints),
             statusMessage: message).ConfigureAwait(false);
     }
 
@@ -379,7 +379,7 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(updated);
-        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultEndpointId(localEndpoints),
+        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultChannelId(localEndpoints),
             statusMessage: message).ConfigureAwait(false);
     }
 
@@ -411,7 +411,7 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(updated);
-        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultEndpointId(localEndpoints),
+        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultChannelId(localEndpoints),
             statusMessage: message).ConfigureAwait(false);
     }
 
@@ -442,7 +442,7 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(updated);
-        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultEndpointId(localEndpoints),
+        await UpdateTunnelDetailAsync(updated, localEndpoints, ResolveDefaultChannelId(localEndpoints),
             statusMessage: message).ConfigureAwait(false);
     }
 
@@ -467,7 +467,7 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(tunnel);
-        await UpdateTunnelDetailAsync(tunnel, localEndpoints, ResolveDefaultEndpointId(localEndpoints),
+        await UpdateTunnelDetailAsync(tunnel, localEndpoints, ResolveDefaultChannelId(localEndpoints),
             true).ConfigureAwait(false);
     }
 
@@ -484,7 +484,7 @@ public class TunnelModule(
         }
 
         var localEndpoints = GetManageableLocalEndpoints(tunnel);
-        await UpdateTunnelDetailAsync(tunnel, localEndpoints, ResolveDefaultEndpointId(localEndpoints))
+        await UpdateTunnelDetailAsync(tunnel, localEndpoints, ResolveDefaultChannelId(localEndpoints))
             .ConfigureAwait(false);
     }
 
@@ -518,7 +518,7 @@ public class TunnelModule(
         return tunnels.Where(t => GetManageableLocalEndpoints(t).Count > 0).ToList();
     }
 
-    private List<TunnelEndpointEntity> GetManageableLocalEndpoints(TunnelEntity tunnel)
+    private List<TunnelEndpoint> GetManageableLocalEndpoints(TunnelEntity tunnel)
     {
         if (Context.User is not SocketGuildUser guildUser) return [];
 
@@ -530,9 +530,9 @@ public class TunnelModule(
             .ToList();
     }
 
-    private (bool Ok, string? Error) ValidateEndpointPermissions(TunnelEntity tunnel, int endpointId)
+    private (bool Ok, string? Error) ValidateEndpointPermissions(TunnelEntity tunnel, ulong channelId)
     {
-        var endpoint = tunnel.Endpoints.FirstOrDefault(e => e.Id == endpointId);
+        var endpoint = tunnel.Endpoints.FirstOrDefault(e => e.ChannelId == channelId);
         if (endpoint == null || endpoint.GuildId != Context.Guild.Id)
             return (false, "That channel endpoint does not belong to this server.");
 
@@ -552,14 +552,14 @@ public class TunnelModule(
                tunnel.Endpoints.All(e => e.GuildId == Context.Guild.Id);
     }
 
-    private int ResolveDefaultEndpointId(List<TunnelEndpointEntity> localEndpoints) =>
-        localEndpoints.FirstOrDefault(e => e.ChannelId == Context.Channel.Id)?.Id
-        ?? localEndpoints.FirstOrDefault()?.Id ?? 0;
+    private ulong ResolveDefaultChannelId(List<TunnelEndpoint> localEndpoints) =>
+        localEndpoints.FirstOrDefault(e => e.ChannelId == Context.Channel.Id)?.ChannelId
+        ?? localEndpoints.FirstOrDefault()?.ChannelId ?? 0;
 
     private async Task UpdateTunnelDetailAsync(
         TunnelEntity tunnel,
-        List<TunnelEndpointEntity> localEndpoints,
-        int selectedEndpointId,
+        List<TunnelEndpoint> localEndpoints,
+        ulong selectedChannelId,
         bool confirmDelete = false,
         string? statusMessage = null)
     {
@@ -568,7 +568,7 @@ public class TunnelModule(
             client,
             Context.Guild.Id,
             localEndpoints,
-            selectedEndpointId,
+            selectedChannelId,
             CanCloseTunnel(tunnel),
             confirmDelete,
             statusMessage);
