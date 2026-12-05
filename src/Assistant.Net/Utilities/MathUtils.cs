@@ -56,9 +56,33 @@ public static class MathUtils
         { "cosd", new FunctionInfo(1, static args => Math.Cos(args[0] * (MathConstants.Pi / 180.0))) },
         { "tand", new FunctionInfo(1, static args => Math.Tan(args[0] * (MathConstants.Pi / 180.0))) },
 
+        // Variadic
+        {
+            "sum", new FunctionInfo(0, static args =>
+            {
+                double result = 0;
+                foreach (var value in args) result += value;
+                return result;
+            }, true)
+        },
+        {
+            "min", new FunctionInfo(1, static args =>
+            {
+                var result = args[0];
+                foreach (var value in args[1..]) result = Math.Min(result, value);
+                return result;
+            }, true)
+        },
+        {
+            "max", new FunctionInfo(1, static args =>
+            {
+                var result = args[0];
+                foreach (var value in args[1..]) result = Math.Max(result, value);
+                return result;
+            }, true)
+        },
+
         // Binary
-        { "min", new FunctionInfo(2, static args => Math.Min(args[0], args[1])) },
-        { "max", new FunctionInfo(2, static args => Math.Max(args[0], args[1])) },
         { "pow", new FunctionInfo(2, static args => Math.Pow(args[0], args[1])) },
         { "atan2", new FunctionInfo(2, static args => Math.Atan2(args[0], args[1])) },
         { "root", new FunctionInfo(2, static args => Math.Pow(args[0], 1.0 / args[1])) },
@@ -293,30 +317,48 @@ public static class MathUtils
                 switch (t.Type)
                 {
                     case TokenType.Number:
-                    case TokenType.Constant:
-                    case TokenType.PostfixOperator: output[outIdx++] = t; break;
+                    case TokenType.Constant: output[outIdx++] = t; break;
+                    case TokenType.PostfixOperator:
+                        if (i == 0 || !CanEndArgument(tokens[i - 1], e)) throw new ArgumentException();
+                        if (tokens[i - 1].Type == TokenType.Function) output[outIdx++] = opStack[--opIdx];
+                        output[outIdx++] = t;
+                        break;
                     case TokenType.Function: opStack[opIdx++] = t; break;
                     case TokenType.Separator:
                         var c = GetSpan(t, e)[0];
                         if (c == '(')
                         {
-                            opStack[opIdx++] = t;
+                            opStack[opIdx++] = t with { ArgumentCount = 0 };
+                            break;
                         }
-                        else if (c == ',')
+
+                        while (opIdx > 0 && opStack[opIdx - 1].Type != TokenType.Separator)
+                            output[outIdx++] = opStack[--opIdx];
+                        if (opIdx == 0) throw new ArgumentException();
+
+                        var opening = opStack[opIdx - 1];
+                        var isCall = opIdx > 1 && opStack[opIdx - 2].Type == TokenType.Function;
+                        var hasArgument = CanEndArgument(tokens[i - 1], e);
+                        if (c == ',')
                         {
-                            while (opIdx > 0 && GetSpan(opStack[opIdx - 1], e)[0] != '(')
-                                output[outIdx++] = opStack[--opIdx];
+                            if (!isCall || !hasArgument) throw new ArgumentException();
+                            opStack[opIdx - 1] = opening with { ArgumentCount = opening.ArgumentCount + 1 };
                         }
                         else
                         {
-                            while (opIdx > 0 && GetSpan(opStack[opIdx - 1], e)[0] != '(')
-                                output[outIdx++] = opStack[--opIdx];
-                            if (opIdx-- > 0 && opIdx > 0 && opStack[opIdx - 1].Type == TokenType.Function)
-                                output[outIdx++] = opStack[--opIdx];
+                            var isEmptyCall = isCall && tokens[i - 1].Start == opening.Start;
+                            if (!hasArgument && !isEmptyCall) throw new ArgumentException();
+                            opIdx--;
+                            if (isCall)
+                            {
+                                var argumentCount = isEmptyCall ? 0 : opening.ArgumentCount + 1;
+                                output[outIdx++] = opStack[--opIdx] with { ArgumentCount = argumentCount };
+                            }
                         }
 
                         break;
                     case TokenType.Operator:
+                        if (i == 0 || !CanEndArgument(tokens[i - 1], e)) throw new ArgumentException();
                         var i1 = OpLookup[GetSpan(t, e)];
                         while (opIdx > 0 && opStack[opIdx - 1].Type == TokenType.Operator)
                         {
@@ -332,7 +374,13 @@ public static class MathUtils
                 }
             }
 
-            while (opIdx > 0) output[outIdx++] = opStack[--opIdx];
+            while (opIdx > 0)
+            {
+                var t = opStack[--opIdx];
+                if (t.Type == TokenType.Separator) throw new ArgumentException();
+                output[outIdx++] = t;
+            }
+
             return outIdx;
         }
         finally
@@ -340,6 +388,14 @@ public static class MathUtils
             if (r != null) ArrayPool<Token>.Shared.Return(r);
         }
     }
+
+    private static bool CanEndArgument(Token token, string expression) => token.Type switch
+    {
+        TokenType.Number or TokenType.Constant or TokenType.PostfixOperator => true,
+        TokenType.Separator => GetSpan(token, expression)[0] == ')',
+        TokenType.Function => FuncLookup[GetSpan(token, expression)] is { Arity: 0, Variadic: false },
+        _ => false
+    };
 
     private static double EvaluateRpn(ReadOnlySpan<Token> rpn, string e)
     {
@@ -358,6 +414,7 @@ public static class MathUtils
                     case TokenType.Number: stack[idx++] = double.Parse(s, CultureInfo.InvariantCulture); break;
                     case TokenType.Constant: stack[idx++] = ConstLookup[s]; break;
                     case TokenType.Operator:
+                        if (idx < 2) throw new ArgumentException();
                         var rv = stack[--idx];
                         var lv = stack[--idx];
                         stack[idx++] = s.Length == 1
@@ -373,14 +430,24 @@ public static class MathUtils
                         break;
                     case TokenType.Function:
                         var fi = FuncLookup[s];
-                        idx -= fi.Arity;
-                        stack[idx] = fi.Evaluator(stack.Slice(idx, fi.Arity));
+                        var argumentCount = t.ArgumentCount;
+                        // Preserve bare fixed-arity calls such as sin 0.
+                        if (argumentCount < 0 && !fi.Variadic) argumentCount = fi.Arity;
+                        if (argumentCount < fi.Arity || (!fi.Variadic && argumentCount != fi.Arity) ||
+                            argumentCount > idx)
+                            throw new ArgumentException();
+                        idx -= argumentCount;
+                        stack[idx] = fi.Evaluator(stack.Slice(idx, argumentCount));
                         idx++;
                         break;
-                    case TokenType.PostfixOperator: stack[idx - 1] = SpecialFunctions.Gamma(stack[idx - 1] + 1); break;
+                    case TokenType.PostfixOperator:
+                        if (idx == 0) throw new ArgumentException();
+                        stack[idx - 1] = SpecialFunctions.Gamma(stack[idx - 1] + 1);
+                        break;
                 }
             }
 
+            if (idx != 1) throw new ArgumentException();
             return stack[0];
         }
         finally
@@ -409,12 +476,14 @@ public static class MathUtils
     {
         public readonly int Start = start, Length = length;
         public readonly TokenType Type = type;
+        public int ArgumentCount { get; init; } = -1;
     }
 
-    private readonly struct FunctionInfo(int arity, FunctionEvaluator evaluator)
+    private readonly struct FunctionInfo(int arity, FunctionEvaluator evaluator, bool variadic = false)
     {
         public readonly int Arity = arity;
         public readonly FunctionEvaluator Evaluator = evaluator;
+        public readonly bool Variadic = variadic;
     }
 
     private readonly struct OperatorInfo(int precedence, bool rightAssociative)
