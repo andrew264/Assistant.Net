@@ -81,6 +81,8 @@ public static class MathUtils
         { "lcm", new FunctionInfo(2, static args => SpecialFunctions.Lcm(args[0], args[1])) },
         { "phi", new FunctionInfo(1, static args => SpecialFunctions.Phi(args[0])) },
         { "isprime", new FunctionInfo(1, static args => SpecialFunctions.IsPrime(args[0])) },
+        { "fibonacci", new FunctionInfo(1, static args => SpecialFunctions.Nbonacci(args[0], 2)) },
+        { "nbonacci", new FunctionInfo(2, static args => SpecialFunctions.Nbonacci(args[0], args[1])) },
 
         // Combinatorics
         {

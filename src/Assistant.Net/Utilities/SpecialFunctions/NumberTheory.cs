@@ -89,5 +89,29 @@ public static partial class SpecialFunctions
         return 1;
     }
 
+    public static double Nbonacci(double n, double k)
+    {
+        if (!IsInteger(n) || !IsInteger(k)) return 0;
+        if (n < 0 || k is < 2 or > int.MaxValue) throw new ArgumentException("invalid arguments.");
+
+        var windowLength = (int)k;
+        var steps = Math.Truncate(n) - (windowLength - 1);
+        if (steps < 0) return 0;
+
+        Queue<double> window = new();
+        window.Enqueue(1);
+        double term = 1, sum = 1;
+        for (var i = 0; i < steps; i++)
+        {
+            term = sum;
+            if (double.IsPositiveInfinity(term)) return term;
+            if (window.Count == windowLength) sum -= window.Dequeue();
+            window.Enqueue(term);
+            sum += term;
+        }
+
+        return term;
+    }
+
     private static bool IsInteger(double d) => Math.Abs(d % 1) < 1e-10 && d is >= long.MinValue and <= long.MaxValue;
 }
