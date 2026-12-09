@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using Discord;
 using Discord.Net;
@@ -18,8 +17,9 @@ public class WebhookService(
     public const string DefaultWebhookName = "Assistant";
     private const string WebhookCachePrefix = "webhook_client:";
     private static readonly TimeSpan WebhookCacheDuration = TimeSpan.FromHours(2);
+    private readonly Dictionary<ulong, ChannelLock> _channelLocks = new();
 
-    private readonly ConcurrentDictionary<ulong, SemaphoreSlim> _channelLocks = new();
+    private readonly Lock _channelLocksGate = new();
 
     public async Task<DiscordWebhookClient?> GetOrCreateWebhookClientAsync(
         ulong channelId,
@@ -39,20 +39,46 @@ public class WebhookService(
             return cachedClient;
         }
 
-        var channelLock = _channelLocks.GetOrAdd(resolvedChannelId, _ => new SemaphoreSlim(1, 1));
-        await channelLock.WaitAsync().ConfigureAwait(false);
+        ChannelLock channelLock;
+        lock (_channelLocksGate)
+        {
+            if (!_channelLocks.TryGetValue(resolvedChannelId, out var entry))
+            {
+                entry = new ChannelLock();
+                _channelLocks.Add(resolvedChannelId, entry);
+            }
+
+            // Register before waiting so the entry stays alive for queued callers.
+            entry.Users++;
+            channelLock = entry;
+        }
+
         try
         {
-            if (memoryCache.TryGetValue(cacheKey, out cachedClient) && cachedClient != null)
-                return cachedClient;
+            await channelLock.Semaphore.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (memoryCache.TryGetValue(cacheKey, out cachedClient) && cachedClient != null)
+                    return cachedClient;
 
-            return await ResolveAndCacheWebhookAsync(resolvedChannelId, webhookName, defaultAvatarUrl, cacheKey)
-                .ConfigureAwait(false);
+                return await ResolveAndCacheWebhookAsync(resolvedChannelId, webhookName, defaultAvatarUrl, cacheKey)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                channelLock.Semaphore.Release();
+            }
         }
         finally
         {
-            channelLock.Release();
-            _channelLocks.TryRemove(resolvedChannelId, out _);
+            lock (_channelLocksGate)
+            {
+                if (--channelLock.Users == 0)
+                {
+                    _channelLocks.Remove(resolvedChannelId);
+                    channelLock.Semaphore.Dispose();
+                }
+            }
         }
     }
 
@@ -190,5 +216,11 @@ public class WebhookService(
             logger.LogWarning(ex, "Error downloading avatar for webhook. Proceeding without.");
             return null;
         }
+    }
+
+    private sealed class ChannelLock
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int Users { get; set; }
     }
 }
