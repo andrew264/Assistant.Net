@@ -8,6 +8,7 @@ using Discord.Rest;
 using Discord.WebSocket;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Serilog;
 
 var builder = new HostApplicationBuilder(args);
 
@@ -54,5 +55,17 @@ builder.Services.AddHostedService<InteractionHandler>();
 builder.Services.AddAssistantWorkers();
 
 var app = builder.Build();
-await app.MigrateAssistantDatabaseAsync();
+try
+{
+    await app.MigrateAssistantDatabaseAsync();
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "Failed to migrate the database.");
+    app.Dispose();
+    await Log.CloseAndFlushAsync();
+    return 1;
+}
+
 await app.RunAsync();
+return 0;

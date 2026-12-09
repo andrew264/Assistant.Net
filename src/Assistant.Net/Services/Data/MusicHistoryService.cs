@@ -129,13 +129,7 @@ public class MusicHistoryService
 
         try
         {
-            var affected = await uow.Guilds.ExecuteUpdateVolumeAsync(guildId, clampedVolume).ConfigureAwait(false);
-            if (affected == 0)
-            {
-                uow.Guilds.Add(new GuildEntity
-                    { Id = guildId, Music = new GuildMusicSettings { Volume = clampedVolume } });
-                await uow.SaveChangesAsync().ConfigureAwait(false);
-            }
+            await uow.Guilds.UpsertVolumeAsync(guildId, clampedVolume).ConfigureAwait(false);
 
             _logger.LogInformation("Set volume for Guild {GuildId} to {Volume}%.", guildId, clampedVolume * 100);
             _memoryCache.Set(cacheKey, clampedVolume, SettingsCacheDuration);

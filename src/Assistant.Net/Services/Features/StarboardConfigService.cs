@@ -40,12 +40,7 @@ public class StarboardConfigService(
         using var guildLock = await _configLocks.AcquireAsync(guildId).ConfigureAwait(false);
         config.UpdatedAt = DateTime.UtcNow;
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var affected = await uow.Guilds.ExecuteUpdateStarboardAsync(guildId, config).ConfigureAwait(false);
-        if (affected == 0)
-        {
-            uow.Guilds.Add(new GuildEntity { Id = guildId, Starboard = config });
-            await uow.SaveChangesAsync().ConfigureAwait(false);
-        }
+        await uow.Guilds.UpsertStarboardAsync(guildId, config).ConfigureAwait(false);
 
         CacheConfig(guildId, config);
         logger.LogInformation("Updated starboard config for Guild {GuildId}", guildId);

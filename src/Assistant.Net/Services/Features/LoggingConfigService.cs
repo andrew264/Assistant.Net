@@ -36,21 +36,16 @@ public class LoggingConfigService(
     {
         using var gate = await _locks.AcquireAsync(guildId).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var guild = await uow.Guilds.GetAsync(guildId).ConfigureAwait(false);
-        var logging = guild?.Logging ?? new GuildLoggingSettings();
-        var slot = logging.Get(logType);
-        slot.IsEnabled = updated.IsEnabled;
-        slot.ChannelId = updated.ChannelId;
-        slot.DeleteDelayMs = updated.DeleteDelayMs;
-        slot.UpdatedAt = DateTime.UtcNow;
-        var changed = await uow.Guilds.ExecuteUpdateLoggingAsync(guildId, logging).ConfigureAwait(false);
-        if (changed == 0)
+        var config = new LogChannelConfig
         {
-            uow.Guilds.Add(new GuildEntity { Id = guildId, Logging = logging });
-            await uow.SaveChangesAsync().ConfigureAwait(false);
-        }
+            IsEnabled = updated.IsEnabled,
+            ChannelId = updated.ChannelId,
+            DeleteDelayMs = updated.DeleteDelayMs,
+            UpdatedAt = DateTime.UtcNow
+        };
+        await uow.Guilds.UpsertLogConfigAsync(guildId, logType, config).ConfigureAwait(false);
 
-        memoryCache.Set($"{CachePrefix}{guildId}", logging, CacheDuration);
+        memoryCache.Remove($"{CachePrefix}{guildId}");
         logger.LogInformation("Updated log config for Guild {GuildId}, Type {LogType}", guildId, logType);
     }
 }

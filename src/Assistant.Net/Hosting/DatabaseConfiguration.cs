@@ -8,7 +8,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Serilog;
 
 namespace Assistant.Net.Hosting;
 
@@ -33,15 +32,8 @@ internal static class DatabaseConfiguration
 
     internal static async Task MigrateAssistantDatabaseAsync(this IHost host)
     {
-        try
-        {
-            var dbFactory = host.Services.GetRequiredService<IDbContextFactory<AssistantDbContext>>();
-            await using var dbContext = await dbFactory.CreateDbContextAsync();
-            await dbContext.Database.MigrateAsync();
-        }
-        catch (Exception ex)
-        {
-            Log.Fatal(ex, "Failed to connect to or create the database.");
-        }
+        var dbFactory = host.Services.GetRequiredService<IDbContextFactory<AssistantDbContext>>();
+        await using var dbContext = await dbFactory.CreateDbContextAsync();
+        await dbContext.Database.MigrateAsync();
     }
 }
