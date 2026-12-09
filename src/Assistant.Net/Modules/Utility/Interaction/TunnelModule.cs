@@ -9,6 +9,7 @@ using Discord.WebSocket;
 namespace Assistant.Net.Modules.Utility.Interaction;
 
 [Group("tunnel", "Manage channel tunnels.")]
+[CommandContextType(InteractionContextType.Guild)]
 [RequireContext(ContextType.Guild)]
 public class TunnelModule(
     TunnelConfigService configService,

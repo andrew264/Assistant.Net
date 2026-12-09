@@ -1,6 +1,7 @@
 using System.Text;
 using Assistant.Net.Utilities;
 using Discord;
+using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Services.Features.Logic;
 
@@ -9,9 +10,12 @@ public class EloRatingSystem
     private const double InitialRating = 1000.0;
     private const double KFactor = 32.0;
     private readonly Lock _gate = new();
+    private readonly ILogger<EloRatingSystem> _logger;
 
-    public EloRatingSystem(IEnumerable<string> candidates, ulong creatorId, string title)
+    public EloRatingSystem(IEnumerable<string> candidates, ulong creatorId, string title,
+        ILogger<EloRatingSystem> logger)
     {
+        _logger = logger;
         Candidates = candidates.Distinct().ToList();
         CreatorId = creatorId;
         Title = title;
@@ -73,7 +77,8 @@ public class EloRatingSystem
     {
         if (!Ratings.TryGetValue(winner, out var winnerRating) || !Ratings.TryGetValue(loser, out var loserRating))
         {
-            Console.WriteLine($"Error: Candidate not found during rating update. Winner: {winner}, Loser: {loser}");
+            _logger.LogError("Candidate not found during rating update. Winner: {Winner}, Loser: {Loser}", winner,
+                loser);
             return;
         }
 

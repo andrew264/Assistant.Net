@@ -6,13 +6,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Interaction;
 
+[CommandContextType(InteractionContextType.Guild)]
+[RequireContext(ContextType.Guild)]
 public class MusicStatsInteractionModule(
     MusicHistoryService historyService,
     ILogger<MusicStatsInteractionModule> logger)
     : InteractionModuleBase<SocketInteractionContext>
 {
     [SlashCommand("wrapped", "View the top played songs for the server or a specific user.")]
-    [RequireContext(ContextType.Guild)]
     public async Task WrappedAsync(
         [Summary("user", "The user to fetch stats for. Leave empty for server stats.")]
         IUser? user = null)

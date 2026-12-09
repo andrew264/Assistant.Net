@@ -11,7 +11,6 @@ using Microsoft.Extensions.Logging;
 namespace Assistant.Net.Modules.Music.Interaction;
 
 [Group("playlist", "Manage your music playlists.")]
-[CommandContextType(InteractionContextType.Guild)]
 public class PlaylistInteractionModule(
     PlaylistService playlistService,
     MusicService musicService,

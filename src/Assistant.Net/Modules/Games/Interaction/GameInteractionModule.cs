@@ -136,6 +136,7 @@ public class GameInteractionModule(
     }
 
     [ComponentInteraction("hc:*:*:*", true)]
+    [RequireContext(ContextType.Guild)]
     public async Task HandleHandCricketInteraction(string gameId, string action, string data)
     {
         await DeferAsync().ConfigureAwait(false);

@@ -143,7 +143,7 @@ public class InteractionHandler(
 
     private Task LogAsync(LogMessage msg)
     {
-        logger.LogInformation("[CommandService] {Message}", msg.Message);
+        logger.LogDiscordMessage(msg);
         return Task.CompletedTask;
     }
 }

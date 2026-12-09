@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging;
 namespace Assistant.Net.Modules.Music.Interaction;
 
 [Group("queue", "Manage the song queue.")]
-[CommandContextType(InteractionContextType.Guild)]
 public class QueueInteractionModule(
     MusicService musicService,
     ILogger<QueueInteractionModule> logger)

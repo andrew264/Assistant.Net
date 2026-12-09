@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Interaction;
 
-[CommandContextType(InteractionContextType.Guild)]
 public class PlayInteractionModule(MusicService musicService, ILogger<PlayInteractionModule> logger)
     : MusicInteractionModuleBase(musicService, logger)
 {

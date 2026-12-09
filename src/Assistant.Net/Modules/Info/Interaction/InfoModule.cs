@@ -143,6 +143,7 @@ public class InfoModule(
     }
 
     [SlashCommand("guildinfo", "Displays information about the current server.")]
+    [CommandContextType(InteractionContextType.Guild)]
     [Discord.Interactions.RequireContext(ContextType.Guild)]
     public async Task GuildInfoAsync()
     {

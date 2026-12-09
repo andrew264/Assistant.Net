@@ -13,6 +13,8 @@ internal record DeathMessagesConfig
     public List<string> Messages { get; init; } = [];
 }
 
+[CommandContextType(InteractionContextType.Guild)]
+[RequireContext(ContextType.Guild)]
 public class FunCommands : InteractionModuleBase<SocketInteractionContext>
 {
     private static List<string>? _deathMsgsTemplate;
@@ -71,7 +73,6 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
     }
 
     [SlashCommand("kill", "Delete their existence.")]
-    [RequireContext(ContextType.Guild)]
     public async Task KillAsync([Summary("user", "Who should I kill?")] SocketUser user)
     {
         if (user.Id == Context.User.Id)
@@ -115,7 +116,6 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
     }
 
     [SlashCommand("pp", "Check your pp size")]
-    [RequireContext(ContextType.Guild)]
     public async Task PpAsync([Summary("user", "Whose pp should I check?")] SocketGuildUser? user = null)
     {
         user ??= Context.User as SocketGuildUser;
@@ -150,7 +150,6 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
     }
 
     [SlashCommand("flames", "Check your relationship with someone")]
-    [RequireContext(ContextType.Guild)]
     public async Task FlamesAsync(
         [Summary("first-person", "Who is the first person?")]
         string user1,

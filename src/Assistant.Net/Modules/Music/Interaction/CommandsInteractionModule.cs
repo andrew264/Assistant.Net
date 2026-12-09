@@ -1,12 +1,10 @@
 using Assistant.Net.Services.Music;
 using Assistant.Net.Services.Music.Logic;
-using Discord;
 using Discord.Interactions;
 using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Interaction;
 
-[CommandContextType(InteractionContextType.Guild)]
 public class CommandsInteractionModule(MusicService musicService, ILogger<CommandsInteractionModule> logger)
     : MusicInteractionModuleBase(musicService, logger)
 {

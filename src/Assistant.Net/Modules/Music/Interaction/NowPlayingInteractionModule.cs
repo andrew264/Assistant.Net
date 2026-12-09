@@ -14,7 +14,6 @@ using Microsoft.Extensions.Options;
 
 namespace Assistant.Net.Modules.Music.Interaction;
 
-[CommandContextType(InteractionContextType.Guild)]
 public class NowPlayingInteractionModule(
     NowPlayingService nowPlayingService,
     MusicService musicService,

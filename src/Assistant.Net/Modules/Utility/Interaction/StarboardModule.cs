@@ -5,6 +5,7 @@ using Discord.Interactions;
 
 namespace Assistant.Net.Modules.Utility.Interaction;
 
+[CommandContextType(InteractionContextType.Guild)]
 [RequireContext(ContextType.Guild)]
 [RequireUserPermission(GuildPermission.ManageGuild)]
 [DefaultMemberPermissions(GuildPermission.ManageGuild)]

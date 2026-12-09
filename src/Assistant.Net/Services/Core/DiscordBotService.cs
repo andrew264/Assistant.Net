@@ -63,18 +63,7 @@ public class DiscordBotService(
 
     private Task LogAsync(LogMessage msg)
     {
-        var severity = msg.Severity switch
-        {
-            LogSeverity.Critical => LogLevel.Critical,
-            LogSeverity.Error => LogLevel.Error,
-            LogSeverity.Warning => LogLevel.Warning,
-            LogSeverity.Info => LogLevel.Information,
-            LogSeverity.Verbose => LogLevel.Trace,
-            LogSeverity.Debug => LogLevel.Debug,
-            _ => LogLevel.Information
-        };
-
-        logger.Log(severity, msg.Exception, "[{Source}] {Message}", msg.Source, msg.Message);
+        logger.LogDiscordMessage(msg);
         return Task.CompletedTask;
     }
 }

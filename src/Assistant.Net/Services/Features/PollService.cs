@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Services.Features;
 
-public class PollService(ILogger<PollService> logger)
+public class PollService(ILogger<PollService> logger, ILogger<EloRatingSystem> eloLogger)
 {
     private static readonly TimeSpan VotingSessionTimeout = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<ulong, EloRatingSystem> _activePolls = new();
@@ -27,7 +27,7 @@ public class PollService(ILogger<PollService> logger)
 
         try
         {
-            poll = new EloRatingSystem(candidates, creatorId, title);
+            poll = new EloRatingSystem(candidates, creatorId, title, eloLogger);
             if (!_activePolls.TryAdd(channelId, poll))
             {
                 errorMessage = "Failed to create poll due to a conflict. Please try again.";

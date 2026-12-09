@@ -8,6 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace Assistant.Net.Modules.Utility.Interaction;
 
 [Group("poll", "Commands for creating and participating in Elo-based polls.")]
+[CommandContextType(InteractionContextType.Guild)]
+[RequireContext(ContextType.Guild)]
 public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
     : InteractionModuleBase<SocketInteractionContext>
 {
@@ -15,7 +17,6 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
     private const string SkipButtonPrefix = "poll:skip:";
 
     [SlashCommand("create", "Set up the candidates for an Elo poll in this channel.")]
-    [RequireContext(ContextType.Guild)]
     public async Task CreatePollAsync(
         [Summary(description: "The title or question for the poll.")]
         string title,
@@ -66,7 +67,6 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
     }
 
     [SlashCommand("vote", "Cast your votes in the active poll for this channel.")]
-    [RequireContext(ContextType.Guild)]
     public async Task VoteAsync()
     {
         if (Context.Channel is not SocketGuildChannel guildChannel)
@@ -91,7 +91,6 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
     }
 
     [SlashCommand("results", "End the current poll in this channel and display the results.")]
-    [RequireContext(ContextType.Guild)]
     public async Task PollResultsAsync()
     {
         if (Context.Channel is not SocketGuildChannel guildChannel)

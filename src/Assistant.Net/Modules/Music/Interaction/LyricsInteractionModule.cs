@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Interaction;
 
-[CommandContextType(InteractionContextType.Guild)]
 public class LyricsInteractionModule(
     MusicService musicService,
     GeniusLyricsService geniusLyricsService,

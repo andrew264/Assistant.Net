@@ -10,6 +10,8 @@ using Microsoft.Extensions.Logging;
 namespace Assistant.Net.Modules.Games.Interaction;
 
 [Group("gamestats", "Commands for viewing game statistics.")]
+[CommandContextType(InteractionContextType.Guild)]
+[RequireContext(ContextType.Guild)]
 public class GameStatsModule(
     GameStatsService gameStatsService,
     ILogger<GameStatsModule> logger,
@@ -19,7 +21,6 @@ public class GameStatsModule(
     private const int ResultsPerPage = 10;
 
     [SlashCommand("leaderboard", "Shows the leaderboard for a game in this server.")]
-    [RequireContext(ContextType.Guild)]
     public async Task LeaderboardAsync(
         [Summary("game", "The game to show the leaderboard for.")]
         GameType gameType)
@@ -88,7 +89,6 @@ public class GameStatsModule(
     }
 
     [SlashCommand("stats", "Shows game statistics for a user in this server.")]
-    [RequireContext(ContextType.Guild)]
     public async Task StatsAsync(
         [Summary("user", "The user to show stats for (defaults to you).")]
         IUser? user = null,

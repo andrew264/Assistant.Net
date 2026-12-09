@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Moderation.Interaction;
 
+[CommandContextType(InteractionContextType.Guild)]
 [RequireContext(ContextType.Guild)]
 public class ModerationInteractionModule(ILogger<ModerationInteractionModule> logger)
     : InteractionModuleBase<SocketInteractionContext>

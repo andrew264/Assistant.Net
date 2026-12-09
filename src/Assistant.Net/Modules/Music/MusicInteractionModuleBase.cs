@@ -8,6 +8,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music;
 
+[CommandContextType(InteractionContextType.Guild)]
+[RequireContext(ContextType.Guild)]
 public abstract class MusicInteractionModuleBase(MusicService musicService, ILogger logger)
     : InteractionModuleBase<SocketInteractionContext>
 {

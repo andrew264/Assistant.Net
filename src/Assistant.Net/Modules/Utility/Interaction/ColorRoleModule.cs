@@ -10,6 +10,8 @@ using Microsoft.Extensions.Options;
 
 namespace Assistant.Net.Modules.Utility.Interaction;
 
+[CommandContextType(InteractionContextType.Guild)]
+[RequireContext(ContextType.Guild)]
 public class ColorRoleModule(IOptions<DiscordOptions> options, ILogger<ColorRoleModule> logger)
     : InteractionModuleBase<SocketInteractionContext>
 {
@@ -43,7 +45,6 @@ public class ColorRoleModule(IOptions<DiscordOptions> options, ILogger<ColorRole
     // --- Setup Command ---
     [SlashCommand("colorrolesetup", "Set up the color reaction roles message.")]
     [RequireBotOwner]
-    [RequireContext(ContextType.Guild)]
     public async Task SetupColorRolesAsync()
     {
         if (Context.Guild.Id != options.Value.HomeGuildId)

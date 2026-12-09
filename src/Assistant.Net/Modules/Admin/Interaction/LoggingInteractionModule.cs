@@ -7,6 +7,7 @@ using Discord.Interactions;
 
 namespace Assistant.Net.Modules.Admin.Interaction;
 
+[RequireContext(ContextType.Guild)]
 public class LoggingInteractionModule(LoggingConfigService configService)
     : InteractionModuleBase<SocketInteractionContext>
 {

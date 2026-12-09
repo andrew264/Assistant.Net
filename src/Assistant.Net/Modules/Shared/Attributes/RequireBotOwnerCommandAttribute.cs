@@ -2,6 +2,7 @@ using Assistant.Net.Options;
 using Discord;
 using Discord.Commands;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Assistant.Net.Modules.Shared.Attributes;
@@ -22,7 +23,8 @@ public class RequireBotOwnerCommandAttribute : PreconditionAttribute
         var option = services.GetService<IOptions<DiscordOptions>>();
         if (option == null)
         {
-            Console.WriteLine("[CRITICAL] Config service not found in RequireBotOwnerCommandAttribute. DI issue?");
+            services.GetService<ILogger<RequireBotOwnerCommandAttribute>>()?.LogCritical(
+                "Discord options are unavailable while verifying bot ownership.");
             return Task.FromResult(PreconditionResult.FromError("Configuration error: Cannot verify owner."));
         }
 
