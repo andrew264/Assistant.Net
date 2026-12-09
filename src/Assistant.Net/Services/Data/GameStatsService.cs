@@ -1,6 +1,7 @@
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Enums;
 using Assistant.Net.Data.Repositories.Interfaces;
+using Assistant.Net.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Services.Data;
@@ -10,6 +11,7 @@ public class GameStatsService(
     ILogger<GameStatsService> logger)
 {
     private const double KFactor = 32.0;
+    private readonly AsyncKeyedLock<(ulong GuildId, GameType GameType)> _ratingLocks = new();
 
     public async Task<List<GameStatEntity>> GetUserGuildStatsAsync(ulong userId, ulong guildId)
     {
@@ -37,6 +39,7 @@ public class GameStatsService(
             return;
         }
 
+        using var ratingLock = await _ratingLocks.AcquireAsync((guildId, gameType)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         try

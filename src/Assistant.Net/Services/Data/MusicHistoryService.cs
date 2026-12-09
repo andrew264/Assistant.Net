@@ -124,6 +124,7 @@ public class MusicHistoryService
         var clampedVolume = (float)Math.Clamp(volume, 0.0, 2.0);
         var cacheKey = $"{SettingsCachePrefix}{guildId}";
 
+        using var guildLock = await _settingsLocks.AcquireAsync(guildId).ConfigureAwait(false);
         await using var uow = await _uowFactory.CreateAsync().ConfigureAwait(false);
 
         try

@@ -1,7 +1,7 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Assistant.Net.Data.Enums;
 using Assistant.Net.Data.Repositories.Interfaces;
+using Assistant.Net.Utilities;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
@@ -14,23 +14,15 @@ public class BotSettingsService(
 {
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(6);
     private static readonly StringComparer SubredditComparer = StringComparer.OrdinalIgnoreCase;
-    private readonly ConcurrentDictionary<BotSettingKey, SemaphoreSlim> _locks = new();
+    private readonly AsyncKeyedLock<BotSettingKey> _locks = new();
 
     public async Task<IReadOnlyList<string>> GetSubredditsAsync(BotSettingKey key)
     {
         if (memoryCache.TryGetValue<IReadOnlyList<string>>(CacheKey(key), out var cached) && cached is not null)
             return cached;
 
-        var gate = GetGate(key);
-        await gate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            return await LoadSubredditsAsync(key).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        using var gate = await _locks.AcquireAsync(key).ConfigureAwait(false);
+        return await LoadSubredditsAsync(key).ConfigureAwait(false);
     }
 
     public Task<SubredditMutationResult> AddSubredditsAsync(BotSettingKey key, string rawCsv) =>
@@ -42,32 +34,24 @@ public class BotSettingsService(
     private async Task<SubredditMutationResult> UpdateSubredditsAsync(BotSettingKey key, string rawCsv, bool add)
     {
         var (names, invalidCount) = ParseSubredditCsv(rawCsv);
-        var gate = GetGate(key);
-        await gate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            var current = await LoadSubredditsAsync(key).ConfigureAwait(false);
-            var requested = names.ToHashSet(SubredditComparer);
-            var existing = current.ToHashSet(SubredditComparer);
-            var changedCount = add ? names.Count(name => !existing.Contains(name)) : names.Count(existing.Contains);
-            if (changedCount == 0)
-                return new SubredditMutationResult(0, names.Count, current.Count, invalidCount);
+        using var gate = await _locks.AcquireAsync(key).ConfigureAwait(false);
+        var current = await LoadSubredditsAsync(key).ConfigureAwait(false);
+        var requested = names.ToHashSet(SubredditComparer);
+        var existing = current.ToHashSet(SubredditComparer);
+        var changedCount = add ? names.Count(name => !existing.Contains(name)) : names.Count(existing.Contains);
+        if (changedCount == 0)
+            return new SubredditMutationResult(0, names.Count, current.Count, invalidCount);
 
-            var updated = add
-                ? current.Concat(names.Where(name => !existing.Contains(name))).ToList()
-                : current.Where(name => !requested.Contains(name)).ToList();
+        var updated = add
+            ? current.Concat(names.Where(name => !existing.Contains(name))).ToList()
+            : current.Where(name => !requested.Contains(name)).ToList();
 
-            await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-            await uow.BotSettings.UpsertRawAsync(key, JsonSerializer.Serialize(updated)).ConfigureAwait(false);
-            await uow.SaveChangesAsync().ConfigureAwait(false);
-            CacheSubreddits(key, updated);
-            logger.LogInformation("Updated {BotSettingKey} with {SubredditCount} subreddits", key, updated.Count);
-            return new SubredditMutationResult(changedCount, names.Count - changedCount, updated.Count, invalidCount);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+        await uow.BotSettings.UpsertRawAsync(key, JsonSerializer.Serialize(updated)).ConfigureAwait(false);
+        await uow.SaveChangesAsync().ConfigureAwait(false);
+        CacheSubreddits(key, updated);
+        logger.LogInformation("Updated {BotSettingKey} with {SubredditCount} subreddits", key, updated.Count);
+        return new SubredditMutationResult(changedCount, names.Count - changedCount, updated.Count, invalidCount);
     }
 
     private async Task<IReadOnlyList<string>> LoadSubredditsAsync(BotSettingKey key)
@@ -104,8 +88,6 @@ public class BotSettingsService(
 
     private IReadOnlyList<string> CacheSubreddits(BotSettingKey key, List<string> names) =>
         memoryCache.Set(CacheKey(key), names.AsReadOnly(), CacheDuration);
-
-    private SemaphoreSlim GetGate(BotSettingKey key) => _locks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
 
     private static string CacheKey(BotSettingKey key) => $"bot_setting:{key}";
 }

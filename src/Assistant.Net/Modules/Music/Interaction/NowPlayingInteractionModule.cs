@@ -35,14 +35,17 @@ public class NowPlayingInteractionModule(
             return;
         }
 
-        await nowPlayingService.RemoveNowPlayingMessageAsync(Context.Guild.Id).ConfigureAwait(false);
+        await DeferAsync().ConfigureAwait(false);
+        var message = await nowPlayingService.CreateOrReplaceNowPlayingMessageAsync(player,
+            async components => await Context.Interaction.ModifyOriginalResponseAsync(props =>
+            {
+                props.Components = components;
+                props.Flags = MessageFlags.ComponentsV2;
+            }).ConfigureAwait(false)).ConfigureAwait(false);
 
-        var components =
-            MusicUiFactory.BuildNowPlayingDisplay(player, Context.Guild.Id, musicOptions.Value.MaxPlayerVolumePercent);
-        await RespondAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
-        var message = await GetOriginalResponseAsync().ConfigureAwait(false);
-
-        nowPlayingService.TrackNowPlayingMessage(message, Context.Guild.Id);
+        if (message is null)
+            await ModifyOriginalResponseAsync(props => props.Content = "Could not display the Now Playing message.")
+                .ConfigureAwait(false);
     }
 
     [ComponentInteraction(NowPlayingService.NpCustomIdPrefix + ":*:*", true)]

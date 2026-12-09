@@ -20,6 +20,7 @@ public class StarboardService(
     : IHostedService
 {
     private const int MaxConcurrencyRetries = 3;
+    private readonly AsyncKeyedLock<(ulong GuildId, ulong OriginalMessageId)> _messageLocks = new();
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -160,6 +161,7 @@ public class StarboardService(
 
         if (config.IgnoreNsfwChannels && guildChannel is ITextChannel { IsNsfw: true }) return;
 
+        using var messageLock = await _messageLocks.AcquireAsync((guildId, originalMessage.Id)).ConfigureAwait(false);
         for (var attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
         {
             await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
@@ -217,6 +219,7 @@ public class StarboardService(
         if (config.ChannelId == null || reaction.Emote.ToString() != config.StarEmoji ||
             guildChannel.Id == config.ChannelId.Value) return;
 
+        using var messageLock = await _messageLocks.AcquireAsync((guildId, messageCache.Id)).ConfigureAwait(false);
         for (var attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
         {
             await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
@@ -261,6 +264,7 @@ public class StarboardService(
         var config = await configService.GetGuildConfigAsync(guildId).ConfigureAwait(false);
         if (config.ChannelId == null) return;
 
+        using var messageLock = await _messageLocks.AcquireAsync((guildId, messageCache.Id)).ConfigureAwait(false);
         for (var attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
         {
             await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
@@ -306,6 +310,7 @@ public class StarboardService(
 
         var config = await configService.GetGuildConfigAsync(guildId).ConfigureAwait(false);
 
+        using var messageLock = await _messageLocks.AcquireAsync((guildId, messageCache.Id)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
         var entry = await uow.Starboard.GetStarredMessageAsync(guildId, messageCache.Id).ConfigureAwait(false);
 
@@ -328,20 +333,32 @@ public class StarboardService(
         var guildId = guildChannel.Guild.Id;
 
         var config = await configService.GetGuildConfigAsync(guildId).ConfigureAwait(false);
-        var messageIds = messageCaches.Select(m => m.Id).ToList();
+        // Overlapping batches acquire shared message locks in the same order.
+        var messageIds = messageCaches.Select(m => m.Id).Distinct().Order().ToList();
+        var messageLocks = new List<IDisposable>(messageIds.Count);
+        try
+        {
+            foreach (var messageId in messageIds)
+                messageLocks.Add(await _messageLocks.AcquireAsync((guildId, messageId)).ConfigureAwait(false));
 
-        await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
-        var entries = await uow.Starboard.GetStarredMessagesByOriginalIdsAsync(guildId, messageIds)
-            .ConfigureAwait(false);
+            await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
+            var entries = await uow.Starboard.GetStarredMessagesByOriginalIdsAsync(guildId, messageIds)
+                .ConfigureAwait(false);
 
-        if (entries.Count == 0) return;
+            if (entries.Count == 0) return;
 
-        foreach (var entry in entries)
-            if (entry.IsPosted && config.ChannelId.HasValue)
-                await DeleteStarboardPostAsync(uow, entry, config).ConfigureAwait(false);
+            foreach (var entry in entries)
+                if (entry.IsPosted && config.ChannelId.HasValue)
+                    await DeleteStarboardPostAsync(uow, entry, config).ConfigureAwait(false);
 
-        uow.Starboard.RemoveStarredMessages(entries);
-        await uow.SaveChangesAsync().ConfigureAwait(false);
+            uow.Starboard.RemoveStarredMessages(entries);
+            await uow.SaveChangesAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            for (var i = messageLocks.Count - 1; i >= 0; i--)
+                messageLocks[i].Dispose();
+        }
     }
 
     private async Task CreateStarboardPostAsync(IUnitOfWork uow, IMessage originalMessage, StarredMessageEntity entry,

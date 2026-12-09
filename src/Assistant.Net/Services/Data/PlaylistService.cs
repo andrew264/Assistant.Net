@@ -1,6 +1,7 @@
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Repositories.Interfaces;
 using Assistant.Net.Models.Music;
+using Assistant.Net.Utilities;
 using Lavalink4NET.Tracks;
 using Microsoft.Extensions.Logging;
 
@@ -18,12 +19,14 @@ public class PlaylistService(
 {
     private const int MaxPlaylistsPerUser = 10;
     private const int MaxSongsPerPlaylist = 200;
+    private readonly AsyncKeyedLock<(ulong GuildId, ulong OwnerId)> _playlistLocks = new();
 
     public async Task<PlaylistCreationResult> CreatePlaylistAsync(ulong userId, ulong guildId, string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 100)
             return new PlaylistCreationResult(false, "Playlist name must be between 1 and 100 characters.");
 
+        using var playlistLock = await _playlistLocks.AcquireAsync((guildId, userId)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var userPlaylistCount = await uow.Playlists.GetCountAsync(userId, guildId).ConfigureAwait(false);
@@ -73,6 +76,7 @@ public class PlaylistService(
 
     public async Task<bool> DeletePlaylistAsync(ulong userId, ulong guildId, string name)
     {
+        using var playlistLock = await _playlistLocks.AcquireAsync((guildId, userId)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var playlist = await uow.Playlists.GetAsync(userId, guildId, name, false).ConfigureAwait(false);
@@ -95,6 +99,7 @@ public class PlaylistService(
     public async Task<PlaylistOperationResult> AddTracksToPlaylistAsync(ulong userId, ulong guildId,
         string playlistName, IReadOnlyCollection<LavalinkTrack> tracksToAdd)
     {
+        using var playlistLock = await _playlistLocks.AcquireAsync((guildId, userId)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName, false).ConfigureAwait(false);
@@ -173,6 +178,7 @@ public class PlaylistService(
     {
         if (oneBasedIndex <= 0) return (false, "Invalid song index. Position must be 1 or greater.", null);
 
+        using var playlistLock = await _playlistLocks.AcquireAsync((guildId, userId)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName, false).ConfigureAwait(false);
@@ -228,6 +234,7 @@ public class PlaylistService(
         if (oldName.Equals(newName, StringComparison.OrdinalIgnoreCase))
             return new PlaylistOperationResult(false, "The new name is the same as the old name.");
 
+        using var playlistLock = await _playlistLocks.AcquireAsync((guildId, userId)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         if (await uow.Playlists.ExistsAsync(userId, guildId, newName).ConfigureAwait(false))
@@ -258,6 +265,7 @@ public class PlaylistService(
 
     public async Task<PlaylistOperationResult> ShufflePlaylistAsync(ulong userId, ulong guildId, string playlistName)
     {
+        using var playlistLock = await _playlistLocks.AcquireAsync((guildId, userId)).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var playlist = await uow.Playlists.GetAsync(userId, guildId, playlistName, false).ConfigureAwait(false);
@@ -289,6 +297,12 @@ public class PlaylistService(
     public async Task<PlaylistOperationResult> SharePlaylistAsync(ulong senderId, ulong guildId, string playlistName,
         ulong recipientId)
     {
+        // Opposite-direction shares take the two owner locks in the same order.
+        using var firstOwnerLock = await _playlistLocks.AcquireAsync((guildId, Math.Min(senderId, recipientId)))
+            .ConfigureAwait(false);
+        using var secondOwnerLock = senderId == recipientId
+            ? null
+            : await _playlistLocks.AcquireAsync((guildId, Math.Max(senderId, recipientId))).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
 
         var originalPlaylist = await uow.Playlists.GetAsync(senderId, guildId, playlistName).ConfigureAwait(false);
@@ -309,22 +323,17 @@ public class PlaylistService(
             UserId = recipientId,
             GuildId = guildId,
             Name = originalPlaylist.Name,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        uow.Playlists.Add(sharedPlaylist);
-        await uow.SaveChangesAsync().ConfigureAwait(false); // Get Shared ID
-
-        foreach (var item in originalPlaylist.Items)
-            uow.Playlists.AddPlaylistItem(new PlaylistItemEntity
+            CreatedAt = DateTime.UtcNow,
+            Items = originalPlaylist.Items.Select(item => new PlaylistItemEntity
             {
-                PlaylistId = sharedPlaylist.Id,
                 TrackId = item.TrackId,
                 Position = item.Position
-            });
+            }).ToList()
+        };
 
         try
         {
+            uow.Playlists.Add(sharedPlaylist);
             await uow.SaveChangesAsync().ConfigureAwait(false);
             logger.LogInformation(
                 "Shared playlist '{PlaylistName}' from User {SenderId} to User {RecipientId} in Guild {GuildId}",

@@ -23,6 +23,7 @@ public class DmRelayService(
     : IHostedService
 {
     private readonly DiscordOptions _options = options.Value;
+    private readonly AsyncKeyedLock<ulong> _relayChannelLocks = new();
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -297,6 +298,14 @@ public class DmRelayService(
 
     public async Task<WebhookService.WebhookClientLease?> GetOrCreateUserRelayWebhookAsync(IUser user)
     {
+        var targetChannel = await GetOrCreateRelayChannelAsync(user).ConfigureAwait(false);
+        return targetChannel is null
+            ? null
+            : await webhookService.GetOrCreateWebhookClientAsync(targetChannel.Id).ConfigureAwait(false);
+    }
+
+    private async Task<SocketTextChannel?> GetOrCreateRelayChannelAsync(IUser user)
+    {
         var categoryId = _options.DmRecipientsCategory;
 
         if (client.GetChannel(categoryId) is not SocketCategoryChannel categoryChannel)
@@ -313,6 +322,7 @@ public class DmRelayService(
             return null;
         }
 
+        using var channelLock = await _relayChannelLocks.AcquireAsync(user.Id).ConfigureAwait(false);
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
         var channelId = await uow.DmRelay.GetChannelIdAsync(user.Id).ConfigureAwait(false);
         SocketTextChannel? targetChannel = null;
@@ -322,15 +332,8 @@ public class DmRelayService(
                 .OfType<SocketTextChannel>()
                 .FirstOrDefault(c => c.Id == channelId.Value);
 
-        if (targetChannel != null)
-            return await webhookService.GetOrCreateWebhookClientAsync(targetChannel.Id).ConfigureAwait(false);
-
-        targetChannel = await CreateRelayChannelAsync(user, categoryChannel, guild, botGuildUser, uow)
-            .ConfigureAwait(false);
-
-        if (targetChannel == null) return null;
-
-        return await webhookService.GetOrCreateWebhookClientAsync(targetChannel.Id).ConfigureAwait(false);
+        return targetChannel ??
+               await CreateRelayChannelAsync(user, categoryChannel, guild, botGuildUser, uow).ConfigureAwait(false);
     }
 
     private async Task<SocketTextChannel?> CreateRelayChannelAsync(IUser user, SocketCategoryChannel categoryChannel,

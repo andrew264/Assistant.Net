@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using Assistant.Net.Options;
 using Assistant.Net.Services.Music.Logic;
+using Assistant.Net.Utilities;
 using Assistant.Net.Utilities.Ui;
 using Discord;
 using Discord.Net;
@@ -25,27 +26,38 @@ public class NowPlayingService(
     public const string NpCustomIdPrefix = "np";
 
     private readonly ConcurrentDictionary<ulong, NowPlayingMessageInfo> _activeNowPlayingMessages = new();
+    private readonly Lock _lifetimeGate = new();
+    private readonly AsyncKeyedLock<ulong> _messageLocks = new();
 
     private readonly MusicOptions _musicOptions = musicOptions.Value;
     private readonly TimeSpan _updateInterval = TimeSpan.FromSeconds(10);
+    private bool _disposed;
 
     public void Dispose()
     {
+        lock (_lifetimeGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+
         logger.LogInformation("Disposing NowPlayingService and clearing active messages.");
 
-        foreach (var kvp in _activeNowPlayingMessages)
+        foreach (var guildId in _activeNowPlayingMessages.Keys)
+        {
+            if (!_activeNowPlayingMessages.TryRemove(guildId, out var info)) continue;
+
             try
             {
-                if (!kvp.Value.UpdateTaskCts.IsCancellationRequested)
-                    kvp.Value.UpdateTaskCts.Cancel();
-                kvp.Value.UpdateTaskCts.Dispose();
+                using var source = info.UpdateTaskCts;
+                source.Cancel();
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Error disposing CTS for guild {GuildId}", kvp.Key);
+                logger.LogError(ex, "Error disposing CTS for guild {GuildId}", guildId);
             }
+        }
 
-        _activeNowPlayingMessages.Clear();
         GC.SuppressFinalize(this);
     }
 
@@ -73,33 +85,37 @@ public class NowPlayingService(
         return RemoveNowPlayingMessageAsync(guildId);
     }
 
-    private Task OnQueueEmptiedAsync(ulong guildId, CustomPlayer player)
+    private async Task OnQueueEmptiedAsync(ulong guildId, CustomPlayer player)
     {
-        return Task.Run(async () =>
+        using var messageLock = await _messageLocks.AcquireAsync(guildId).ConfigureAwait(false);
+        if (player.State == PlayerState.NotPlaying ||
+            (player.State == PlayerState.Paused && player.CurrentTrack == null))
         {
-            if (player.State == PlayerState.NotPlaying ||
-                (player.State == PlayerState.Paused && player.CurrentTrack == null))
-            {
-                logger.LogDebug(
-                    "[NP Service] Queue emptied and player not actively playing for guild {GuildId}, ensuring NP message is removed.",
-                    guildId);
-                await RemoveNowPlayingMessageAsync(guildId).ConfigureAwait(false);
-            }
-        });
+            logger.LogDebug(
+                "[NP Service] Queue emptied and player not actively playing for guild {GuildId}, ensuring NP message is removed.",
+                guildId);
+            await RemoveTrackedMessageAsync(guildId, true).ConfigureAwait(false);
+        }
     }
 
-    public async Task<IUserMessage?> CreateOrReplaceNowPlayingMessageAsync(CustomPlayer player, ITextChannel channel)
+    public Task<IUserMessage?> CreateOrReplaceNowPlayingMessageAsync(CustomPlayer player, ITextChannel channel) =>
+        CreateOrReplaceNowPlayingMessageAsync(player,
+            async components => await channel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2)
+                .ConfigureAwait(false));
+
+    internal async Task<IUserMessage?> CreateOrReplaceNowPlayingMessageAsync(CustomPlayer player,
+        Func<MessageComponent, Task<IUserMessage?>> sendMessageAsync)
     {
         var guildId = player.GuildId;
-        await RemoveNowPlayingMessageAsync(guildId).ConfigureAwait(false);
+        using var messageLock = await _messageLocks.AcquireAsync(guildId).ConfigureAwait(false);
+        await RemoveTrackedMessageAsync(guildId, true).ConfigureAwait(false);
 
         var components = MusicUiFactory.BuildNowPlayingDisplay(player, guildId, _musicOptions.MaxPlayerVolumePercent);
         IUserMessage? sentMessage;
 
         try
         {
-            sentMessage = await channel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2)
-                .ConfigureAwait(false);
+            sentMessage = await sendMessageAsync(components).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -113,36 +129,48 @@ public class NowPlayingService(
             return null;
         }
 
-        return TrackNowPlayingMessage(sentMessage, guildId);
-    }
-
-    public IUserMessage? TrackNowPlayingMessage(IUserMessage message, ulong guildId)
-    {
-        var cts = new CancellationTokenSource();
-        var npInfo = new NowPlayingMessageInfo(message.Id, message, cts, message.Channel.Id);
-
-        if (_activeNowPlayingMessages.TryAdd(guildId, npInfo))
+        lock (_lifetimeGate)
         {
-            _ = Task.Run(() => GuildNowPlayingUpdateLoopAsync(guildId, cts.Token), cts.Token);
-            logger.LogInformation(
-                "Created Now Playing message {MessageId} for Guild {GuildId} in Channel {ChannelId}.",
-                message.Id, guildId, message.Channel.Id);
-            return message;
+            if (!_disposed)
+            {
+                var cts = new CancellationTokenSource();
+                var token = cts.Token;
+                _activeNowPlayingMessages[guildId] =
+                    new NowPlayingMessageInfo(sentMessage.Id, sentMessage, cts, sentMessage.Channel.Id);
+                _ = Task.Run(() => GuildNowPlayingUpdateLoopAsync(guildId, token), token);
+                logger.LogInformation(
+                    "Created Now Playing message {MessageId} for Guild {GuildId} in Channel {ChannelId}.",
+                    sentMessage.Id, guildId, sentMessage.Channel.Id);
+                return sentMessage;
+            }
         }
 
-        logger.LogWarning("Failed to add Now Playing info for Guild {GuildId} due to concurrent modification.",
-            guildId);
-        _ = cts.CancelAsync();
-        cts.Dispose();
+        try
+        {
+            await sentMessage.DeleteAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to remove Now Playing message {MessageId} during shutdown.", sentMessage.Id);
+        }
+
         return null;
     }
 
     public async Task RemoveNowPlayingMessageAsync(ulong guildId, bool deleteDiscordMessage = true)
     {
+        using var messageLock = await _messageLocks.AcquireAsync(guildId).ConfigureAwait(false);
+        await RemoveTrackedMessageAsync(guildId, deleteDiscordMessage).ConfigureAwait(false);
+    }
+
+    private async Task RemoveTrackedMessageAsync(ulong guildId, bool deleteDiscordMessage)
+    {
         if (_activeNowPlayingMessages.TryRemove(guildId, out var info))
         {
-            if (!info.UpdateTaskCts.IsCancellationRequested) await info.UpdateTaskCts.CancelAsync();
-            info.UpdateTaskCts.Dispose();
+            using (var source = info.UpdateTaskCts)
+            {
+                await source.CancelAsync().ConfigureAwait(false);
+            }
 
             switch (deleteDiscordMessage)
             {
@@ -198,8 +226,14 @@ public class NowPlayingService(
         }
     }
 
-    public async Task UpdateNowPlayingMessageAsync(ulong guildId, CustomPlayer? playerInstance = null)
+    public Task UpdateNowPlayingMessageAsync(ulong guildId, CustomPlayer? playerInstance = null) =>
+        UpdateNowPlayingMessageAsync(guildId, playerInstance, CancellationToken.None);
+
+    private async Task UpdateNowPlayingMessageAsync(ulong guildId, CustomPlayer? playerInstance,
+        CancellationToken updateLoopToken)
     {
+        using var messageLock = await _messageLocks.AcquireAsync(guildId).ConfigureAwait(false);
+        if (updateLoopToken.IsCancellationRequested) return;
         if (!_activeNowPlayingMessages.TryGetValue(guildId, out var npInfo)) return;
 
         if (npInfo.MessageInstance == null)
@@ -217,13 +251,13 @@ public class NowPlayingService(
                     }
                     else
                     {
-                        await RemoveNowPlayingMessageAsync(guildId, false).ConfigureAwait(false);
+                        await RemoveTrackedMessageAsync(guildId, false).ConfigureAwait(false);
                         return;
                     }
                 }
                 catch (HttpException ex) when (ex.HttpCode == HttpStatusCode.NotFound)
                 {
-                    await RemoveNowPlayingMessageAsync(guildId, false).ConfigureAwait(false);
+                    await RemoveTrackedMessageAsync(guildId, false).ConfigureAwait(false);
                     return;
                 }
                 catch (Exception ex)
@@ -234,7 +268,7 @@ public class NowPlayingService(
             }
             else
             {
-                await RemoveNowPlayingMessageAsync(guildId, false).ConfigureAwait(false);
+                await RemoveTrackedMessageAsync(guildId, false).ConfigureAwait(false);
                 return;
             }
         }
@@ -250,7 +284,7 @@ public class NowPlayingService(
 
         if (player == null || player.CurrentTrack == null || player.State == PlayerState.Destroyed)
         {
-            await RemoveNowPlayingMessageAsync(guildId, player == null || player.CurrentTrack == null)
+            await RemoveTrackedMessageAsync(guildId, player == null || player.CurrentTrack == null)
                 .ConfigureAwait(false);
             return;
         }
@@ -280,7 +314,7 @@ public class NowPlayingService(
         {
             logger.LogWarning("Now Playing message {MessageId} for Guild {GuildId} not found during update. Removing.",
                 npInfo.MessageId, guildId);
-            await RemoveNowPlayingMessageAsync(guildId, false).ConfigureAwait(false);
+            await RemoveTrackedMessageAsync(guildId, false).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -298,7 +332,7 @@ public class NowPlayingService(
                 await Task.Delay(_updateInterval, cancellationToken).ConfigureAwait(false);
                 if (cancellationToken.IsCancellationRequested) break;
 
-                await UpdateNowPlayingMessageAsync(guildId).ConfigureAwait(false);
+                await UpdateNowPlayingMessageAsync(guildId, null, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
