@@ -16,6 +16,8 @@ public class ReminderService(
     DiscordSocketClient client,
     ILogger<ReminderService> logger)
 {
+    private static readonly TimeSpan MaxDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     private readonly Lock _lock = new();
     private readonly PriorityQueue<int, DateTime> _queue = new();
     private bool _isInitialized;
@@ -43,51 +45,43 @@ public class ReminderService(
 
     public async Task WaitForNextTickAsync(CancellationToken stoppingToken)
     {
-        int? reminderId = null;
-        var triggerTime = DateTime.MaxValue;
+        bool hasReminder;
+        int reminderId;
+        DateTime triggerTime;
         CancellationToken waitToken;
 
         lock (_lock)
         {
-            if (_queue.TryPeek(out _, out var time))
-                if (_queue.TryDequeue(out var id, out _))
-                {
-                    reminderId = id;
-                    triggerTime = time;
-                }
-
+            hasReminder = _queue.TryDequeue(out reminderId, out triggerTime);
             waitToken = _waitCanceller.Token;
         }
-
-        if (reminderId == null)
-        {
-            try
-            {
-                await Task.Delay(Timeout.Infinite, waitToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-
-            return;
-        }
-
-        var delay = triggerTime - DateTime.UtcNow;
-        if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
 
         try
         {
             using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(waitToken, stoppingToken);
-            await Task.Delay(delay, linkedSource.Token).ConfigureAwait(false);
+            if (!hasReminder)
+            {
+                await Task.Delay(Timeout.Infinite, linkedSource.Token).ConfigureAwait(false);
+                return;
+            }
 
-            await ProcessReminderAsync(reminderId.Value, triggerTime).ConfigureAwait(false);
+            var remaining = triggerTime - DateTime.UtcNow;
+            while (remaining > TimeSpan.Zero)
+            {
+                await Task.Delay(remaining > MaxDelay ? MaxDelay : remaining, linkedSource.Token)
+                    .ConfigureAwait(false);
+                remaining = triggerTime - DateTime.UtcNow;
+            }
+
+            linkedSource.Token.ThrowIfCancellationRequested();
+            await ProcessReminderAsync(reminderId, triggerTime).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            if (stoppingToken.IsCancellationRequested) return;
+            if (!hasReminder || stoppingToken.IsCancellationRequested) return;
             lock (_lock)
             {
-                _queue.Enqueue(reminderId.Value, triggerTime);
+                _queue.Enqueue(reminderId, triggerTime);
             }
         }
         catch (Exception ex)
