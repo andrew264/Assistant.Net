@@ -6,8 +6,10 @@ namespace Assistant.Net.Services.Features;
 
 public class PollService(ILogger<PollService> logger)
 {
+    private static readonly TimeSpan VotingSessionTimeout = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<ulong, EloRatingSystem> _activePolls = new();
-    private readonly ConcurrentDictionary<ulong, UserVotingState> _userVotingStates = new();
+    private readonly Dictionary<ulong, UserVotingState> _userVotingStates = new();
+    private readonly Lock _votingLock = new();
 
     // Poll Management
     public bool TryGetPoll(ulong channelId, out EloRatingSystem? poll) => _activePolls.TryGetValue(channelId, out poll);
@@ -46,43 +48,95 @@ public class PollService(ILogger<PollService> logger)
 
     public bool TryEndPoll(ulong channelId, out EloRatingSystem? poll)
     {
-        if (!_activePolls.TryRemove(channelId, out poll)) return false;
-        // Clean up any ongoing voting sessions for this poll
-        var userKeysToRemove = _userVotingStates
-            .Where(kvp => kvp.Value.ChannelId == channelId)
-            .Select(kvp => kvp.Key)
-            .ToList();
-
-        foreach (var key in userKeysToRemove) _userVotingStates.TryRemove(key, out _);
-
-        return true;
-    }
-
-    // Voting Session Management
-    public bool HasActiveVotingSession(ulong userId) => _userVotingStates.ContainsKey(userId);
-
-    public UserVotingState? StartVotingSession(ulong userId, ulong channelId, EloRatingSystem poll)
-    {
-        var shuffledPairs = poll.GetShuffledCandidatePairings();
-        if (shuffledPairs.Count == 0)
+        lock (_votingLock)
         {
-            logger.LogWarning("No pairs generated for poll in channel {ChannelId}", channelId);
-            return null;
+            if (!_activePolls.TryRemove(channelId, out poll)) return false;
+
+            var sessionUsers = _userVotingStates.Values
+                .Where(state => state.ChannelId == channelId)
+                .Select(state => state.UserId)
+                .ToList();
+            foreach (var userId in sessionUsers) _userVotingStates.Remove(userId);
+
+            return true;
         }
-
-        var userState = new UserVotingState(userId, channelId, shuffledPairs);
-
-        if (_userVotingStates.TryAdd(userId, userState)) return userState;
-
-        logger.LogWarning("Failed to add user voting state for User {UserId} due to race condition.", userId);
-        return null;
     }
 
-    public bool TryGetUserVotingState(ulong userId, out UserVotingState? userState) =>
-        _userVotingStates.TryGetValue(userId, out userState);
-
-    public void EndVotingSession(ulong userId)
+    public UserVotingState? StartVotingSession(ulong userId, ulong channelId, EloRatingSystem poll,
+        out string? errorMessage)
     {
-        _userVotingStates.TryRemove(userId, out _);
+        lock (_votingLock)
+        {
+            if (!_activePolls.TryGetValue(channelId, out var activePoll) || activePoll != poll)
+            {
+                errorMessage = "The poll has ended.";
+                return null;
+            }
+
+            if (poll.HasVotedBefore(userId))
+            {
+                errorMessage = "You have already cast your votes for this poll!";
+                return null;
+            }
+
+            var now = TimeProvider.System.GetTimestamp();
+            var expiredUsers = _userVotingStates.Values
+                .Where(state => HasExpired(state, now))
+                .Select(state => state.UserId)
+                .ToList();
+            foreach (var expiredUser in expiredUsers) _userVotingStates.Remove(expiredUser);
+
+            if (_userVotingStates.ContainsKey(userId))
+            {
+                errorMessage =
+                    "You have an ongoing voting session. Finish it or use `/poll vote` again after five minutes of inactivity.";
+                return null;
+            }
+
+            var userState = new UserVotingState(userId, channelId, poll.GetShuffledCandidatePairings());
+            _userVotingStates.Add(userId, userState);
+            errorMessage = null;
+            return userState;
+        }
     }
+
+    public bool TryAdvanceVotingSession(ulong userId, ulong channelId, Guid sessionId, int pairIndex,
+        bool? preferFirstCandidate, out UserVotingState? userState, out EloRatingSystem? poll)
+    {
+        lock (_votingLock)
+        {
+            poll = null;
+            if (!_userVotingStates.TryGetValue(userId, out userState)) return false;
+
+            var now = TimeProvider.System.GetTimestamp();
+            if (HasExpired(userState, now))
+            {
+                _userVotingStates.Remove(userId);
+                return false;
+            }
+
+            if (userState.SessionId != sessionId || userState.ChannelId != channelId ||
+                userState.CurrentPairIndex != pairIndex || userState.GetCurrentPair() is not { } pair ||
+                !_activePolls.TryGetValue(channelId, out poll))
+                return false;
+
+            if (preferFirstCandidate is { } preferFirst)
+                userState.Votes.Add(preferFirst ? pair : (pair.Candidate2, pair.Candidate1));
+
+            userState.CurrentPairIndex++;
+            userState.LastActivity = now;
+
+            if (userState.IsVotingComplete)
+            {
+                foreach (var (winner, loser) in userState.Votes) poll.UpdateRatings(winner, loser);
+                poll.AddVoter(userId);
+                _userVotingStates.Remove(userId);
+            }
+
+            return true;
+        }
+    }
+
+    private static bool HasExpired(UserVotingState state, long now) =>
+        TimeProvider.System.GetElapsedTime(state.LastActivity, now) >= VotingSessionTimeout;
 }

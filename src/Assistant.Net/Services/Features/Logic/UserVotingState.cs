@@ -7,6 +7,9 @@ public class UserVotingState(ulong userId, ulong channelId, List<(string Candida
 {
     public ulong UserId { get; } = userId;
     public ulong ChannelId { get; } = channelId;
+    internal Guid SessionId { get; } = Guid.NewGuid();
+    internal long LastActivity { get; set; } = TimeProvider.System.GetTimestamp();
+    internal List<(string Winner, string Loser)> Votes { get; } = [];
     public List<(string Candidate1, string Candidate2)> ShuffledPairs { get; } = shuffledPairs;
     public int CurrentPairIndex { get; set; }
 

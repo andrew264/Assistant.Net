@@ -82,27 +82,12 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
             return;
         }
 
-        if (eloSystem.HasVotedBefore(Context.User.Id))
-        {
-            await RespondAsync("You have already cast your votes for this poll!", ephemeral: true)
-                .ConfigureAwait(false);
-            return;
-        }
-
-        if (pollService.HasActiveVotingSession(Context.User.Id))
-        {
-            await RespondAsync(
-                "You seem to have an ongoing voting session. Please complete or wait for it to time out.",
-                ephemeral: true).ConfigureAwait(false);
-            return;
-        }
-
-        var userState = pollService.StartVotingSession(Context.User.Id, guildChannel.Id, eloSystem);
+        var userState = pollService.StartVotingSession(Context.User.Id, guildChannel.Id, eloSystem,
+            out var errorMessage);
         if (userState != null)
             await RespondEphemeralVotePromptAsync(eloSystem, userState).ConfigureAwait(false);
         else
-            await RespondAsync("Could not start your voting session. Please try again.", ephemeral: true)
-                .ConfigureAwait(false);
+            await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
     }
 
     [SlashCommand("results", "End the current poll in this channel and display the results.")]
@@ -147,97 +132,31 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
         }
     }
 
-    [ComponentInteraction("poll:vote:*:*:*", true)]
-    public async Task HandleVoteButtonAsync(ulong userId, string encodedWinner, string encodedLoser)
+    [ComponentInteraction(VoteButtonPrefix + "*:*:*", true)]
+    public Task HandleVoteButtonAsync(string sessionId, int pairIndex, int candidateIndex) =>
+        AdvanceVotingAsync(sessionId, pairIndex, candidateIndex == 0);
+
+    [ComponentInteraction(SkipButtonPrefix + "*:*", true)]
+    public Task HandleSkipButtonAsync(string sessionId, int pairIndex) =>
+        AdvanceVotingAsync(sessionId, pairIndex, null);
+
+    private async Task AdvanceVotingAsync(string sessionId, int pairIndex, bool? preferFirstCandidate)
     {
         if (Context.Interaction is not SocketMessageComponent component) return;
 
-        if (userId != Context.User.Id)
-        {
-            await component.RespondAsync("This button isn't for you!", ephemeral: true).ConfigureAwait(false);
-            return;
-        }
-
-        string winner, loser;
-        try
-        {
-            winner = EloRatingSystem.DecodeCandidate(encodedWinner);
-            loser = EloRatingSystem.DecodeCandidate(encodedLoser);
-        }
-        catch (FormatException ex)
-        {
-            logger.LogError(ex, "Failed to decode candidate from vote button CustomId: {CustomId}",
-                component.Data.CustomId);
-            await component.RespondAsync("Error processing button data.", ephemeral: true).ConfigureAwait(false);
-            return;
-        }
-
-        if (!pollService.TryGetUserVotingState(Context.User.Id, out var userState) || userState == null)
+        if (!Guid.TryParseExact(sessionId, "N", out var id) ||
+            !pollService.TryAdvanceVotingSession(Context.User.Id, Context.Channel.Id, id, pairIndex,
+                preferFirstCandidate, out var userState, out var eloSystem) ||
+            userState == null || eloSystem == null)
         {
             await component.RespondAsync(
-                    "Your voting session seems to have expired or is invalid. Try `/poll vote` again.", ephemeral: true)
+                    "This voting prompt is no longer active for you. Use your current prompt or try `/poll vote`.",
+                    ephemeral: true)
                 .ConfigureAwait(false);
-            await TryRemoveComponents(component).ConfigureAwait(false);
-            return;
-        }
-
-        if (!pollService.TryGetPoll(userState.ChannelId, out var eloSystem) || eloSystem == null)
-        {
-            await component.RespondAsync("The poll has ended.", ephemeral: true).ConfigureAwait(false);
-            pollService.EndVotingSession(Context.User.Id);
-            await TryRemoveComponents(component).ConfigureAwait(false);
             return;
         }
 
         await component.DeferAsync(true).ConfigureAwait(false);
-
-        eloSystem.UpdateRatings(winner, loser);
-        userState.CurrentPairIndex++;
-
-        await RespondEphemeralVotePromptAsync(eloSystem, userState, component).ConfigureAwait(false);
-    }
-
-
-    [ComponentInteraction("poll:skip:*", true)]
-    public async Task HandleSkipButtonAsync()
-    {
-        if (Context.Interaction is not SocketMessageComponent component) return;
-
-        var customIdParts = component.Data.CustomId.Split(':');
-        if (customIdParts.Length != 5)
-        {
-            logger.LogWarning("Invalid skip button CustomId format: {CustomId}", component.Data.CustomId);
-            await component.RespondAsync("Invalid button data.", ephemeral: true).ConfigureAwait(false);
-            return;
-        }
-
-        if (!ulong.TryParse(customIdParts[3], out var userIdFromId) || userIdFromId != Context.User.Id)
-        {
-            await component.RespondAsync("This button isn't for you!", ephemeral: true).ConfigureAwait(false);
-            return;
-        }
-
-        if (!pollService.TryGetUserVotingState(Context.User.Id, out var userState) || userState == null)
-        {
-            await component.RespondAsync(
-                    "Your voting session seems to have expired or is invalid. Try `/poll vote` again.", ephemeral: true)
-                .ConfigureAwait(false);
-            await TryRemoveComponents(component).ConfigureAwait(false);
-            return;
-        }
-
-        if (!pollService.TryGetPoll(userState.ChannelId, out var eloSystem) || eloSystem == null)
-        {
-            await component.RespondAsync("The poll has ended.", ephemeral: true).ConfigureAwait(false);
-            pollService.EndVotingSession(Context.User.Id);
-            await TryRemoveComponents(component).ConfigureAwait(false);
-            return;
-        }
-
-        await component.DeferAsync(true).ConfigureAwait(false);
-
-        userState.CurrentPairIndex++;
-
         await RespondEphemeralVotePromptAsync(eloSystem, userState, component).ConfigureAwait(false);
     }
 
@@ -248,9 +167,6 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
 
         if (currentPair == null)
         {
-            eloSystem.AddVoter(userState.UserId);
-            pollService.EndVotingSession(userState.UserId);
-
             var completionContainer = new ContainerBuilder()
                 .WithTextDisplay(new TextDisplayBuilder("✅ **Voting Complete!**"))
                 .WithTextDisplay(
@@ -276,6 +192,7 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
         else
         {
             var (c1, c2) = currentPair.Value;
+            var buttonContext = $"{userState.SessionId:N}:{userState.CurrentPairIndex}";
             var progress = $"Pair {userState.CurrentPairIndex + 1} of {userState.ShuffledPairs.Count}";
 
             var promptContainer = new ContainerBuilder()
@@ -284,11 +201,11 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
                 .WithTextDisplay(new TextDisplayBuilder("Which do you prefer?"))
                 .WithActionRow(row => row
                     .WithButton(c1,
-                        $"{VoteButtonPrefix}{userState.UserId}:{EloRatingSystem.EncodeCandidate(c1)}:{EloRatingSystem.EncodeCandidate(c2)}")
+                        $"{VoteButtonPrefix}{buttonContext}:0")
                     .WithButton(c2,
-                        $"{VoteButtonPrefix}{userState.UserId}:{EloRatingSystem.EncodeCandidate(c2)}:{EloRatingSystem.EncodeCandidate(c1)}"))
+                        $"{VoteButtonPrefix}{buttonContext}:1"))
                 .WithActionRow(row => row
-                    .WithButton("Skip", $"{SkipButtonPrefix}{userState.UserId}:{userState.CurrentPairIndex}",
+                    .WithButton("Skip", $"{SkipButtonPrefix}{buttonContext}",
                         ButtonStyle.Secondary, new Emoji("⏩")));
 
             var components = new ComponentBuilderV2().WithContainer(promptContainer).Build();
@@ -303,26 +220,6 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
             else
                 await RespondAsync(components: components, ephemeral: true, flags: MessageFlags.ComponentsV2)
                     .ConfigureAwait(false);
-        }
-    }
-
-    private async Task TryRemoveComponents(SocketMessageComponent interaction)
-    {
-        try
-        {
-            var container = new ContainerBuilder()
-                .WithTextDisplay(new TextDisplayBuilder("*This voting session has ended.*"));
-
-            await interaction.ModifyOriginalResponseAsync(props =>
-            {
-                props.Components = new ComponentBuilderV2().WithContainer(container).Build();
-                props.Flags = MessageFlags.ComponentsV2;
-            }).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogDebug(ex, "Failed to remove components from interaction message {MessageId}",
-                interaction.Message.Id);
         }
     }
 }
