@@ -1,9 +1,7 @@
-using System.Net;
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Repositories.Interfaces;
 using Assistant.Net.Utilities;
 using Discord;
-using Discord.Net;
 using Discord.WebSocket;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -364,73 +362,73 @@ public class StarboardService(
     private async Task CreateStarboardPostAsync(IUnitOfWork uow, IMessage originalMessage, StarredMessageEntity entry,
         StarboardSettings config)
     {
+        const string context = "CreateStarboardPost";
         var components = BuildStarboardComponents(originalMessage, entry.StarCount, config.StarEmoji);
+        var channel = await ResolveStarboardChannelAsync(config, entry.GuildId, context).ConfigureAwait(false);
+        if (channel is null) return;
 
-        var (success, sentMessage) =
-            await ExecuteStarboardActionAsync(config, entry, CreateAction, null!, null!, "CreateStarboardPost", true)
-                .ConfigureAwait(false);
+        IUserMessage? sentMessage;
+        try
+        {
+            sentMessage = await channel.SendMessageAsync(components: components,
+                allowedMentions: AllowedMentions.None, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[{Context}] Error performing action in starboard channel.", context);
+            return;
+        }
 
-        if (!success || sentMessage == null) return;
+        if (sentMessage is null) return;
 
         entry.StarboardMessageId = sentMessage.Id;
         entry.IsPosted = true;
         entry.LastUpdated = DateTime.UtcNow;
         await uow.SaveChangesAsync().ConfigureAwait(false);
-
-        return;
-
-        async Task<IUserMessage?> CreateAction(ITextChannel channel) =>
-            await channel.SendMessageAsync(components: components, allowedMentions: AllowedMentions.None,
-                flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
     }
 
     private async Task UpdateStarboardPostAsync(IUnitOfWork uow, StarredMessageEntity entry,
         StarboardSettings config, IMessage? originalMessage = null)
     {
-        if (entry.StarboardMessageId == null) return;
+        if (entry.StarboardMessageId is not { } postId) return;
 
-        await ExecuteStarboardActionAsync(config, entry, null!, UpdateAction, null!, "UpdateStarboardPost",
-            isUpdate: true).ConfigureAwait(false);
+        const string context = "UpdateStarboardPost";
+        var channel = await ResolveStarboardChannelAsync(config, entry.GuildId, context).ConfigureAwait(false);
+        if (channel is null) return;
 
-        return;
-
-        async Task UpdateAction(StarredMessageEntity currentEntry, ITextChannel channel)
+        try
         {
-            var resolvedOriginalMessage = originalMessage;
-            if (resolvedOriginalMessage == null)
-            {
-                if (client.GetChannel(currentEntry.OriginalChannelId) is ITextChannel originalChannel)
-                    resolvedOriginalMessage = await originalChannel
-                        .GetMessageAsync(currentEntry.OriginalMessageId).ConfigureAwait(false);
-                else return;
-            }
+            if (originalMessage is null && client.GetChannel(entry.OriginalChannelId) is ITextChannel originalChannel)
+                originalMessage = await originalChannel.GetMessageAsync(entry.OriginalMessageId).ConfigureAwait(false);
 
-            if (resolvedOriginalMessage == null) return;
+            if (originalMessage is null) return;
 
-            if (await channel.GetMessageAsync(currentEntry.StarboardMessageId!.Value).ConfigureAwait(false) is
-                not IUserMessage starboardMsg)
+            if (await channel.GetMessageAsync(postId).ConfigureAwait(false) is not IUserMessage post)
             {
-                currentEntry.IsPosted = false;
-                currentEntry.StarboardMessageId = null;
-                currentEntry.LastUpdated = DateTime.UtcNow;
+                entry.IsPosted = false;
+                entry.StarboardMessageId = null;
+                entry.LastUpdated = DateTime.UtcNow;
                 await uow.SaveChangesAsync().ConfigureAwait(false);
-                throw new HttpException(HttpStatusCode.NotFound, null);
+                logger.LogError("[{Context}] Starboard message {MessageId} not found.", context, postId);
+                return;
             }
 
-            var newComponents =
-                BuildStarboardComponents(resolvedOriginalMessage, currentEntry.StarCount, config.StarEmoji);
-            await starboardMsg.ModifyAsync(props =>
+            var components = BuildStarboardComponents(originalMessage, entry.StarCount, config.StarEmoji);
+            await post.ModifyAsync(props =>
             {
                 props.Content = "";
-                props.Components = newComponents;
+                props.Components = components;
             }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[{Context}] Error performing action in starboard channel.", context);
         }
     }
 
-    private async Task DeleteStarboardPostAsync(IUnitOfWork uow, StarredMessageEntity entry,
-        StarboardSettings config)
+    private async Task DeleteStarboardPostAsync(IUnitOfWork uow, StarredMessageEntity entry, StarboardSettings config)
     {
-        if (entry.StarboardMessageId == null)
+        if (entry.StarboardMessageId is not { } postId)
         {
             if (!entry.IsPosted) return;
             entry.IsPosted = false;
@@ -438,17 +436,21 @@ public class StarboardService(
             return;
         }
 
-        await ExecuteStarboardActionAsync(config, entry, null!, null!, DeleteAction, "DeleteStarboardPost",
-            isDelete: true).ConfigureAwait(false);
+        const string context = "DeleteStarboardPost";
+        var channel = await ResolveStarboardChannelAsync(config, entry.GuildId, context).ConfigureAwait(false);
+        if (channel is not null)
+            try
+            {
+                await channel.DeleteMessageAsync(postId).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "[{Context}] Error performing action in starboard channel.", context);
+            }
 
         entry.IsPosted = false;
         entry.StarboardMessageId = null;
         await uow.SaveChangesAsync().ConfigureAwait(false);
-
-        return;
-
-        async Task DeleteAction(StarredMessageEntity currentEntry, ITextChannel channel) =>
-            await channel.DeleteMessageAsync(currentEntry.StarboardMessageId!.Value).ConfigureAwait(false);
     }
 
     private static MessageComponent BuildStarboardComponents(IMessage originalMessage, int starCount, string starEmoji)
@@ -498,59 +500,29 @@ public class StarboardService(
         return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
-    private async Task<(bool Success, IUserMessage? Message)> ExecuteStarboardActionAsync(StarboardSettings config,
-        StarredMessageEntity entry, Func<ITextChannel, Task<IUserMessage?>> action,
-        Func<StarredMessageEntity, ITextChannel, Task> updateAction,
-        Func<StarredMessageEntity, ITextChannel, Task> deleteAction, string logContext, bool isCreate = false,
-        bool isUpdate = false, bool isDelete = false)
+    private async Task<ITextChannel?> ResolveStarboardChannelAsync(StarboardSettings config, ulong guildId,
+        string logContext)
     {
-        var guildId = entry.GuildId;
-        if (config.ChannelId == null)
+        if (config.ChannelId is not { } channelId)
         {
-            logger.LogWarning("[{Context}] Starboard channel ID is null for guild {GuildId}.", logContext,
-                guildId);
-            return (false, null);
+            logger.LogWarning("[{Context}] Starboard channel ID is null for guild {GuildId}.", logContext, guildId);
+            return null;
         }
 
-        var channelId = config.ChannelId.Value;
-        var starboardChannel = client.GetChannel(channelId) as ITextChannel ??
-                               await client.Rest.GetChannelAsync(channelId).ConfigureAwait(false) as ITextChannel;
-
-        if (starboardChannel == null)
+        var channel = client.GetChannel(channelId) as ITextChannel ??
+                      await client.Rest.GetChannelAsync(channelId).ConfigureAwait(false) as ITextChannel;
+        if (channel is null)
         {
             logger.LogWarning("[{Context}] Starboard channel {ChannelId} not found.", logContext, channelId);
-            return (false, null);
+            return null;
         }
 
-        var guild = client.GetGuild(guildId);
-        if (guild == null)
+        if (client.GetGuild(guildId) is null)
         {
             logger.LogError("[{Context}] Could not get guild {GuildId} from cache.", logContext, guildId);
-            return (false, null);
+            return null;
         }
 
-        try
-        {
-            if (isCreate)
-            {
-                var sentMessage = await action(starboardChannel).ConfigureAwait(false);
-                return (sentMessage != null, sentMessage);
-            }
-
-            if (isUpdate)
-            {
-                await updateAction(entry, starboardChannel).ConfigureAwait(false);
-                return (true, null);
-            }
-
-            if (!isDelete) return (false, null);
-            await deleteAction(entry, starboardChannel).ConfigureAwait(false);
-            return (true, null);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "[{Context}] Error performing action in starboard channel.", logContext);
-            return (false, null);
-        }
+        return channel;
     }
 }

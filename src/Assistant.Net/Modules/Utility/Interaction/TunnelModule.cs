@@ -1,6 +1,6 @@
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Enums;
-using Assistant.Net.Services.Features;
+using Assistant.Net.Services.Features.Tunnel;
 using Assistant.Net.Utilities.Ui;
 using Discord;
 using Discord.Interactions;

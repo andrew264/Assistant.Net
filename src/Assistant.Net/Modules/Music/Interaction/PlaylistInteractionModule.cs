@@ -1,19 +1,11 @@
 using Assistant.Net.Data.Entities;
-using Assistant.Net.Models.Music;
 using Assistant.Net.Modules.Shared.Autocomplete;
 using Assistant.Net.Services.Data;
 using Assistant.Net.Services.Music;
-using Assistant.Net.Services.Music.Logic;
 using Assistant.Net.Utilities;
 using Assistant.Net.Utilities.Ui;
 using Discord;
 using Discord.Interactions;
-using Lavalink4NET;
-using Lavalink4NET.Clients;
-using Lavalink4NET.Players;
-using Lavalink4NET.Rest;
-using Lavalink4NET.Rest.Entities.Tracks;
-using Lavalink4NET.Tracks;
 using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Interaction;
@@ -23,7 +15,6 @@ namespace Assistant.Net.Modules.Music.Interaction;
 public class PlaylistInteractionModule(
     PlaylistService playlistService,
     MusicService musicService,
-    IAudioService audioService,
     ILogger<PlaylistInteractionModule> logger) : MusicInteractionModuleBase(musicService, logger)
 {
     [SlashCommand("play", "Plays one of your playlists.")]
@@ -33,8 +24,7 @@ public class PlaylistInteractionModule(
         string playlistName)
     {
         await DeferAsync().ConfigureAwait(false);
-        var result = await ProcessPlayPlaylistLogic(playlistName, Context.User.Id);
-        await FollowupAsync(result.Message, ephemeral: !result.Success).ConfigureAwait(false);
+        await PlayPlaylistAsync(playlistName).ConfigureAwait(false);
     }
 
     [SlashCommand("manage", "Open the playlist dashboard to manage your playlists.")]
@@ -126,8 +116,7 @@ public class PlaylistInteractionModule(
         {
             case "play":
                 await DeferAsync().ConfigureAwait(false);
-                var playResult = await ProcessPlayPlaylistLogic(playlist.Name, Context.User.Id);
-                await FollowupAsync(playResult.Message, ephemeral: true).ConfigureAwait(false);
+                await PlayPlaylistAsync(playlist.Name, true).ConfigureAwait(false);
                 break;
             case "shuffle":
                 await DeferAsync().ConfigureAwait(false);
@@ -359,7 +348,8 @@ public class PlaylistInteractionModule(
         var playlist = await GetPlaylistByIdAsync(playlistId);
         if (playlist == null) return;
 
-        var result = await ProcessAddTrackLogic(playlist.Name, modal.Query).ConfigureAwait(false);
+        var result = await playlistService.AddTracksFromQueryAsync(Context.Guild, Context.User, Context.Channel,
+            playlist.Name, modal.Query).ConfigureAwait(false);
 
         var updatedPlaylist = await GetPlaylistByIdAsync(playlistId);
         if (updatedPlaylist != null)
@@ -393,120 +383,15 @@ public class PlaylistInteractionModule(
         return playlist;
     }
 
-    private async Task<(bool Success, string Message)> ProcessPlayPlaylistLogic(string playlistName, ulong userId)
+    private async Task PlayPlaylistAsync(string playlistName, bool ephemeral = false)
     {
-        var playlist = await playlistService.GetPlaylistAsync(userId, Context.Guild.Id, playlistName)
-            .ConfigureAwait(false);
-        if (playlist == null) return (false, "Playlist not found.");
-        if (playlist.Items.Count == 0) return (false, "Playlist is empty.");
+        var (success, message, playerError) = await playlistService.PlayPlaylistAsync(
+            Context.Guild, Context.User, Context.Channel, playlistName).ConfigureAwait(false);
 
-        var (player, isError) =
-            await GetVerifiedPlayerAsync(PlayerChannelBehavior.Join, MemberVoiceStateBehavior.RequireSame)
-                .ConfigureAwait(false);
-        if (isError || player is null) return (false, "Could not connect to voice channel.");
+        if (playerError is not null)
+            await RespondOrFollowupAsync(playerError, isError: true).ConfigureAwait(false);
 
-        await player.Queue.ClearAsync().ConfigureAwait(false);
-        var (addedCount, failedTracks) = await QueuePlaylistSongsAsync(player, playlist, userId).ConfigureAwait(false);
-
-        if (addedCount == 0)
-            return (false, "No songs could be loaded from the playlist.");
-
-        await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
-
-        var msg = $"Playing **{addedCount}** song(s) from **'{playlistName}'**.";
-        if (failedTracks.Count > 0)
-            msg += $"\n(Failed to load {failedTracks.Count} songs)";
-
-        return (true, msg);
-    }
-
-    private async Task<(bool Success, string Message)> ProcessAddTrackLogic(string playlistName, string? query)
-    {
-        IReadOnlyCollection<LavalinkTrack> tracksToAdd;
-        query = MusicService.CleanQuery(query ?? string.Empty);
-
-        if (query.Length == 0)
-        {
-            var (player, _) = await MusicService.GetPlayerForContextAsync(
-                    Context.Guild, Context.User, Context.Channel, PlayerChannelBehavior.None,
-                    MemberVoiceStateBehavior.RequireSame)
-                .ConfigureAwait(false);
-
-            if (player?.CurrentTrack is not { } currentTrack)
-                return (false, "Please provide a song/URL, or play a song to add the current one.");
-
-            tracksToAdd = [currentTrack];
-        }
-        else
-        {
-            var isUrl = Uri.TryCreate(query, UriKind.Absolute, out _);
-            var searchMode = isUrl ? TrackSearchMode.None : TrackSearchMode.YouTube;
-            TrackLoadResult lavalinkResult;
-            try
-            {
-                lavalinkResult = await audioService.Tracks.LoadTracksAsync(query, searchMode).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, "Could not load tracks for playlist add in guild {GuildId}", Context.Guild.Id);
-                return (false, "An error occurred while loading tracks.");
-            }
-
-            if (lavalinkResult.IsPlaylist)
-                tracksToAdd = lavalinkResult.Tracks;
-            else if (lavalinkResult.Track != null)
-                tracksToAdd = [lavalinkResult.Track];
-            else if (!lavalinkResult.Tracks.IsEmpty)
-                tracksToAdd = [lavalinkResult.Tracks[0]];
-            else
-                return (false, "No tracks found.");
-        }
-
-        var opResult = await playlistService.AddTracksToPlaylistAsync(Context.User.Id, Context.Guild.Id, playlistName,
-            tracksToAdd).ConfigureAwait(false);
-        return (opResult.Success, opResult.Message);
-    }
-
-    private async Task<(int AddedCount, List<string> FailedTracks)> QueuePlaylistSongsAsync(CustomPlayer player,
-        PlaylistEntity playlist, ulong requesterId)
-    {
-        var addedCount = 0;
-        var failedTracks = new List<string>();
-        var resolutionScope = new LavalinkApiResolutionScope(player.ApiClient);
-
-        var songs = playlist.Items.OrderBy(i => i.Position).Select(i => i.Track);
-
-        foreach (var song in songs)
-        {
-            if (string.IsNullOrWhiteSpace(song.Uri))
-            {
-                failedTracks.Add(song.Title.Truncate(30));
-                continue;
-            }
-
-            try
-            {
-                var trackLoadResult = await audioService.Tracks
-                    .LoadTracksAsync(song.Uri, TrackSearchMode.None, resolutionScope)
-                    .ConfigureAwait(false);
-                if (trackLoadResult.Track != null)
-                {
-                    await player.Queue.AddAsync(new CustomTrackQueueItem(trackLoadResult.Track, requesterId))
-                        .ConfigureAwait(false);
-                    addedCount++;
-                }
-                else
-                {
-                    failedTracks.Add(song.Title.Truncate(30));
-                }
-            }
-            catch
-            {
-                failedTracks.Add(song.Title.Truncate(30));
-            }
-        }
-
-        return (addedCount, failedTracks);
+        await FollowupAsync(message, ephemeral: ephemeral || !success).ConfigureAwait(false);
     }
 
     public class CreatePlaylistModal : IModal

@@ -1,6 +1,6 @@
 using System.Text;
 using Assistant.Net.Data.Entities;
-using Assistant.Net.Services.Features;
+using Assistant.Net.Services.Features.Tunnel;
 using Discord;
 using Discord.WebSocket;
 

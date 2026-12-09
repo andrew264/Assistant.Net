@@ -1,3 +1,4 @@
+using Assistant.Net.Data.Entities;
 using Assistant.Net.Models.Music;
 using Assistant.Net.Options;
 using Assistant.Net.Services.Data;
@@ -302,6 +303,81 @@ public class MusicService(
             player.GuildId, query, lavalinkResult.Exception?.Message, lavalinkResult.Exception?.Severity,
             lavalinkResult.Exception?.Cause);
         return TrackLoadResultInfo.FromError(lavalinkResult.Exception?.Message ?? "Unknown error", query);
+    }
+
+    internal async Task<(int AddedCount, int FailedCount)> QueuePlaylistAsync(
+        CustomPlayer player, PlaylistEntity playlist, ulong requesterId)
+    {
+        await player.Queue.ClearAsync().ConfigureAwait(false);
+
+        var addedCount = 0;
+        var failedCount = 0;
+        var resolutionScope = new LavalinkApiResolutionScope(player.ApiClient);
+
+        foreach (var item in playlist.Items.OrderBy(item => item.Position))
+        {
+            if (string.IsNullOrWhiteSpace(item.Track.Uri))
+            {
+                failedCount++;
+                continue;
+            }
+
+            try
+            {
+                var result = await audioService.Tracks
+                    .LoadTracksAsync(item.Track.Uri, TrackSearchMode.None, resolutionScope).ConfigureAwait(false);
+                if (result.Track is not { } track)
+                {
+                    failedCount++;
+                    continue;
+                }
+
+                await player.Queue.AddAsync(new CustomTrackQueueItem(track, requesterId)).ConfigureAwait(false);
+                addedCount++;
+            }
+            catch
+            {
+                failedCount++;
+            }
+        }
+
+        if (addedCount > 0)
+            await StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
+
+        return (addedCount, failedCount);
+    }
+
+    internal async Task<(IReadOnlyCollection<LavalinkTrack> Tracks, string? Error)> ResolvePlaylistTracksAsync(
+        IGuild guild, IUser requester, IMessageChannel channel, string? query)
+    {
+        query = CleanQuery(query ?? string.Empty);
+        if (query.Length == 0)
+        {
+            var (player, _) = await GetPlayerForContextAsync(guild, requester, channel, PlayerChannelBehavior.None,
+                MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
+
+            return player?.CurrentTrack is { } currentTrack
+                ? ([currentTrack], null)
+                : ([], "Please provide a song/URL, or play a song to add the current one.");
+        }
+
+        var searchMode = Uri.TryCreate(query, UriKind.Absolute, out _) ? TrackSearchMode.None : TrackSearchMode.YouTube;
+        TrackLoadResult result;
+        try
+        {
+            result = await audioService.Tracks.LoadTracksAsync(query, searchMode).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not load tracks for playlist add in guild {GuildId}", guild.Id);
+            return ([], "An error occurred while loading tracks.");
+        }
+
+        if (result.IsPlaylist) return (result.Tracks, null);
+        if (result.Track is { } track) return ([track], null);
+        if (!result.Tracks.IsEmpty) return ([result.Tracks[0]], null);
+
+        return ([], "No tracks found.");
     }
 
     internal static string CleanQuery(string query)

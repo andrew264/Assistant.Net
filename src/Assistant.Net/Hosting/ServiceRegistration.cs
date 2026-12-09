@@ -3,6 +3,7 @@ using Assistant.Net.Services.Core;
 using Assistant.Net.Services.Data;
 using Assistant.Net.Services.ExternalApis;
 using Assistant.Net.Services.Features;
+using Assistant.Net.Services.Features.Tunnel;
 using Assistant.Net.Services.Games;
 using Assistant.Net.Services.Logging;
 using Assistant.Net.Services.Music;

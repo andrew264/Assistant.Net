@@ -1,7 +1,12 @@
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Repositories.Interfaces;
 using Assistant.Net.Models.Music;
+using Assistant.Net.Services.Music;
+using Assistant.Net.Services.Music.Logic;
 using Assistant.Net.Utilities;
+using Discord;
+using Lavalink4NET.Clients;
+using Lavalink4NET.Players;
 using Lavalink4NET.Tracks;
 using Microsoft.Extensions.Logging;
 
@@ -15,6 +20,7 @@ public record PlaylistCreationResult(
 
 public class PlaylistService(
     IUnitOfWorkFactory uowFactory,
+    MusicService musicService,
     ILogger<PlaylistService> logger)
 {
     private const int MaxPlaylistsPerUser = 10;
@@ -94,6 +100,41 @@ public class PlaylistService(
         logger.LogInformation("Deleted playlist '{PlaylistName}' for User {UserId} in Guild {GuildId}", name, userId,
             guildId);
         return true;
+    }
+
+    internal async Task<(bool Success, string Message, string? PlayerError)> PlayPlaylistAsync(
+        IGuild guild, IUser requester, IMessageChannel channel, string playlistName)
+    {
+        var playlist = await GetPlaylistAsync(requester.Id, guild.Id, playlistName).ConfigureAwait(false);
+        if (playlist is null) return (false, "Playlist not found.", null);
+        if (playlist.Items.Count == 0) return (false, "Playlist is empty.", null);
+
+        var (player, status) = await musicService.GetPlayerForContextAsync(guild, requester, channel,
+            PlayerChannelBehavior.Join, MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
+        if (player is null)
+            return (false, "Could not connect to voice channel.",
+                MusicModuleHelpers.GetPlayerRetrieveErrorMessage(status));
+
+        var (addedCount, failedCount) = await musicService.QueuePlaylistAsync(player, playlist, requester.Id)
+            .ConfigureAwait(false);
+        if (addedCount == 0) return (false, "No songs could be loaded from the playlist.", null);
+
+        var message = $"Playing **{addedCount}** song(s) from **'{playlistName}'**.";
+        if (failedCount > 0)
+            message += $"\n(Failed to load {failedCount} songs)";
+
+        return (true, message, null);
+    }
+
+    internal async Task<(bool Success, string Message)> AddTracksFromQueryAsync(
+        IGuild guild, IUser requester, IMessageChannel channel, string playlistName, string? query)
+    {
+        var (tracks, error) = await musicService.ResolvePlaylistTracksAsync(guild, requester, channel, query)
+            .ConfigureAwait(false);
+        if (error is not null) return (false, error);
+
+        var result = await AddTracksToPlaylistAsync(requester.Id, guild.Id, playlistName, tracks).ConfigureAwait(false);
+        return (result.Success, result.Message);
     }
 
     public async Task<PlaylistOperationResult> AddTracksToPlaylistAsync(ulong userId, ulong guildId,
