@@ -62,24 +62,14 @@ public class ModerationModule(ILogger<ModerationModule> logger) : ModuleBase<Soc
         var now = DateTimeOffset.UtcNow;
         var fourteenDaysAgo = now - FourteenDays;
         var messagesToDelete = new List<IMessage>();
-        var messagesFetched = 0;
-        var totalToDelete = count + 1;
 
         try
         {
-            while (messagesFetched < totalToDelete)
+            await foreach (var batch in textChannel.GetMessagesAsync(count + 1).ConfigureAwait(false))
             {
-                var fetchLimit = Math.Min(MaxMessagesPerBulkDelete, totalToDelete - messagesFetched);
-                var batch = await Context.Channel.GetMessagesAsync(fetchLimit).FlattenAsync().ConfigureAwait(false);
-                var messageBatch = batch as IMessage[] ?? batch.ToArray();
-                var validBatch = messageBatch.Where(m => m.Timestamp > fourteenDaysAgo).ToList();
-
+                var validBatch = batch.Where(m => m.Timestamp > fourteenDaysAgo).ToList();
                 messagesToDelete.AddRange(validBatch);
-                messagesFetched += messageBatch.Length;
-
-                if (messageBatch.Length < fetchLimit || validBatch.Count == 0) break;
-
-                if (validBatch.Min(m => m.Timestamp) < fourteenDaysAgo) break;
+                if (validBatch.Count < batch.Count) break;
             }
         }
         catch (Exception ex)
@@ -90,15 +80,13 @@ public class ModerationModule(ILogger<ModerationModule> logger) : ModuleBase<Soc
             return;
         }
 
+        var commandMessage = messagesToDelete.FirstOrDefault(m => m.Id == Context.Message.Id);
         messagesToDelete = messagesToDelete
-            .Where(m => m.Timestamp > fourteenDaysAgo)
+            .Where(m => m.Id != Context.Message.Id)
             .DistinctBy(m => m.Id)
             .OrderByDescending(m => m.Timestamp)
-            .Take(totalToDelete)
+            .Take(count)
             .ToList();
-
-        var commandMessage = messagesToDelete.FirstOrDefault(m => m.Id == Context.Message.Id);
-        if (commandMessage != null) messagesToDelete.Remove(commandMessage);
 
         if (messagesToDelete.Count == 0)
         {
@@ -120,11 +108,13 @@ public class ModerationModule(ILogger<ModerationModule> logger) : ModuleBase<Soc
         var deletedCount = 0;
         try
         {
-            // Bulk delete
             foreach (var chunk in messagesToDelete.Chunk(MaxMessagesPerBulkDelete))
             {
-                if (chunk.Length == 0) continue;
-                await textChannel.DeleteMessagesAsync(chunk).ConfigureAwait(false);
+                if (chunk.Length == 1)
+                    await textChannel.DeleteMessageAsync(chunk[0].Id).ConfigureAwait(false);
+                else
+                    await textChannel.DeleteMessagesAsync(chunk).ConfigureAwait(false);
+
                 deletedCount += chunk.Length;
                 if (messagesToDelete.Count > MaxMessagesPerBulkDelete)
                     await Task.Delay(1100).ConfigureAwait(false);

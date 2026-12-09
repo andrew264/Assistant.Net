@@ -16,7 +16,7 @@ public class ModerationInteractionModule(ILogger<ModerationInteractionModule> lo
     // --- Slash Command: /clear ---
     [SlashCommand("clear", "Deletes a specified number of recent messages.")]
     [RequireUserPermission(GuildPermission.ManageGuild)]
-    [DefaultMemberPermissions(GuildPermission.ManageMessages)]
+    [DefaultMemberPermissions(GuildPermission.ManageGuild)]
     public async Task ClearMessagesSlashAsync(
         [Summary("count", "Number of messages to delete (1-20).")] [MinValue(1)] [MaxValue(20)]
         int count)
@@ -94,7 +94,7 @@ public class ModerationInteractionModule(ILogger<ModerationInteractionModule> lo
     // --- Message Command: Delete till here ---
     [MessageCommand("Delete till here")]
     [RequireUserPermission(GuildPermission.ManageGuild)]
-    [DefaultMemberPermissions(GuildPermission.ManageMessages)]
+    [DefaultMemberPermissions(GuildPermission.ManageGuild)]
     public async Task DeleteTillHereAsync(IMessage targetMessage)
     {
         await DeferAsync(true).ConfigureAwait(false);
