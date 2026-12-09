@@ -7,7 +7,7 @@ using Lavalink4NET.Rest;
 
 namespace Assistant.Net.Modules.Admin.Prefix;
 
-[RequireBotOwner]
+[RequireBotOwnerCommand]
 [Group("lavalink")]
 [Alias("ll")]
 public class LavalinkAdminModule(IAudioService audioService) : ModuleBase<SocketCommandContext>
@@ -15,7 +15,6 @@ public class LavalinkAdminModule(IAudioService audioService) : ModuleBase<Socket
     [Command("status")]
     [Alias("nodes", "list")]
     [Summary("Lists configured Lavalink nodes and their status.")]
-    [RequireBotOwner]
     public async Task ListNodesAsync()
     {
         var sb = new StringBuilder();

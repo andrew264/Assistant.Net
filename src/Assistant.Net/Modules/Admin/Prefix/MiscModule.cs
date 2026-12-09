@@ -12,7 +12,7 @@ public class MiscModule(ILogger<MiscModule> logger, IHttpClientFactory httpClien
     [Command("echo", RunMode = RunMode.Async)]
     [Summary("Echos the provided message back.")]
     [RequireUserPermission(GuildPermission.Administrator, Group = "Permission")]
-    [RequireBotOwner(Group = "Permission")]
+    [RequireBotOwnerCommand(Group = "Permission")]
     [RequireContext(ContextType.Guild)]
     public async Task EchoAsync([Remainder] string message = "")
     {

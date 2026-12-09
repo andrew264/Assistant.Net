@@ -14,9 +14,10 @@ public class PurgeModule(ILogger<PurgeModule> logger, IOptions<DiscordOptions> o
 {
     [Command("purgeuser", RunMode = RunMode.Async)]
     [Alias("yeet")]
-    [Summary("Deletes messages based on user ID and/or content keywords. Owner only.")]
+    [Summary(
+        "Deletes messages based on user ID and/or content keywords. Requires a server administrator or the bot owner.")]
     [RequireUserPermission(GuildPermission.Administrator, Group = "Permission")]
-    [RequireBotOwner(Group = "Permission")]
+    [RequireBotOwnerCommand(Group = "Permission")]
     [RequireContext(ContextType.Guild)]
     public async Task PurgeUserAsync([Remainder] string? rawArgs = null)
     {
