@@ -20,8 +20,8 @@ public static class ActivityUtils
         HashSet<string> afterClients,
         string afterStatus)
     {
-        var clientsChanged = beforeClients.Equals(afterClients);
-        var statusChanged = beforeStatus.Equals(afterStatus);
+        var clientsUnchanged = beforeClients.SetEquals(afterClients);
+        var statusUnchanged = beforeStatus.Equals(afterStatus);
         var hasBeforeClients = beforeClients.Count != 0;
         var hasAfterClients = afterClients.Count != 0;
         if (!hasBeforeClients && hasAfterClients)
@@ -38,20 +38,20 @@ public static class ActivityUtils
         switch (beforeStatus)
         {
             case "donotdisturb" when afterStatus is "online" or "idle":
-                return clientsChanged
+                return clientsUnchanged
                     ? "Disabled Do Not Disturb."
                     : $"Disabled Do Not Disturb, now active on {FormatClients(afterClients)}";
             case "online" or "idle" when afterStatus.Equals("donotdisturb"):
             {
-                return clientsChanged
+                return clientsUnchanged
                     ? "Enabled Do Not Disturb."
                     : $"Enabled Do Not Disturb, only active on {FormatClients(afterClients)}";
             }
         }
 
-        if (statusChanged)
+        if (statusUnchanged)
         {
-            if (beforeClients.SetEquals(afterClients)) return null;
+            if (clientsUnchanged) return null;
             switch (beforeStatus)
             {
                 case "idle":
@@ -66,13 +66,13 @@ public static class ActivityUtils
         {
             return beforeStatus switch
             {
-                "online" when afterStatus.Equals("idle") => !clientsChanged
-                    ? $"Idling on {FormatClients(afterClients)}"
-                    : "Is now Idling",
-                "idle" when afterStatus.Equals("online") => clientsChanged
+                "online" when afterStatus.Equals("idle") => clientsUnchanged
+                    ? "Is now Idling"
+                    : $"Idling on {FormatClients(afterClients)}",
+                "idle" when afterStatus.Equals("online") => clientsUnchanged
                     ? "No longer idling"
                     : $"Now online on {FormatClients(afterClients)}",
-                _ => clientsChanged
+                _ => clientsUnchanged
                     ? $"Changed status from {beforeStatus} to {afterStatus}"
                     : $"Changed status to {afterStatus}, active on {FormatClients(afterClients)}"
             };
