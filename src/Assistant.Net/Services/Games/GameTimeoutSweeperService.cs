@@ -45,7 +45,7 @@ public class GameTimeoutSweeperService(
 
     private async Task SweepGamesAsync()
     {
-        var expiredRps = gameSessionService.GetAndRemoveExpiredRpsGames(RpsTimeout);
+        var expiredRps = await gameSessionService.GetAndRemoveExpiredRpsGamesAsync(RpsTimeout).ConfigureAwait(false);
         foreach (var rps in expiredRps)
         {
             logger.LogInformation("[RPS] Game in channel {ChannelId} timed out.", rps.ChannelId);
@@ -53,7 +53,8 @@ public class GameTimeoutSweeperService(
                 .ConfigureAwait(false);
         }
 
-        var expiredTtt = gameSessionService.GetAndRemoveExpiredTicTacToeGames(TttTimeout);
+        var expiredTtt = await gameSessionService.GetAndRemoveExpiredTicTacToeGamesAsync(TttTimeout)
+            .ConfigureAwait(false);
         foreach (var ttt in expiredTtt)
         {
             logger.LogInformation("[TTT] Game in channel {ChannelId} timed out.", ttt.ChannelId);
@@ -61,7 +62,8 @@ public class GameTimeoutSweeperService(
                 .ConfigureAwait(false);
         }
 
-        var expiredHc = gameSessionService.GetAndRemoveExpiredHandCricketGames(HcTimeout);
+        var expiredHc = await gameSessionService.GetAndRemoveExpiredHandCricketGamesAsync(HcTimeout)
+            .ConfigureAwait(false);
         foreach (var hc in expiredHc)
         {
             logger.LogInformation("[HC] Game in channel {ChannelId} timed out.", hc.ChannelId);

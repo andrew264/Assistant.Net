@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 using Assistant.Net.Utilities;
 using Discord;
@@ -9,7 +8,7 @@ public class EloRatingSystem
 {
     private const double InitialRating = 1000.0;
     private const double KFactor = 32.0;
-    private readonly Random _random = new();
+    private readonly Lock _gate = new();
 
     public EloRatingSystem(IEnumerable<string> candidates, ulong creatorId, string title)
     {
@@ -24,18 +23,30 @@ public class EloRatingSystem
         foreach (var candidate in Candidates) Ratings.TryAdd(candidate, InitialRating);
     }
 
-    private ConcurrentDictionary<string, double> Ratings { get; } = new();
+    private Dictionary<string, double> Ratings { get; } = new();
     private HashSet<ulong> Voters { get; } = [];
     public ulong CreatorId { get; }
     public string Title { get; }
     private List<string> Candidates { get; }
 
-    public void AddVoter(ulong userId)
+    public void RecordBallot(ulong userId, IReadOnlyList<(string Winner, string Loser)> votes)
     {
-        Voters.Add(userId);
+        lock (_gate)
+        {
+            if (!Voters.Add(userId)) return;
+
+            foreach (var (winner, loser) in votes)
+                UpdateRatings(winner, loser);
+        }
     }
 
-    public bool HasVotedBefore(ulong userId) => Voters.Contains(userId);
+    public bool HasVotedBefore(ulong userId)
+    {
+        lock (_gate)
+        {
+            return Voters.Contains(userId);
+        }
+    }
 
     public List<(string Candidate1, string Candidate2)> GetShuffledCandidatePairings()
     {
@@ -48,7 +59,7 @@ public class EloRatingSystem
         while (n > 1)
         {
             n--;
-            var k = _random.Next(n + 1);
+            var k = Random.Shared.Next(n + 1);
             (allPairs[k], allPairs[n]) = (allPairs[n], allPairs[k]);
         }
 
@@ -58,7 +69,7 @@ public class EloRatingSystem
     private static double CalculateExpectedScore(double ratingA, double ratingB) =>
         1.0 / (1.0 + Math.Pow(10.0, (ratingB - ratingA) / 400.0));
 
-    public void UpdateRatings(string winner, string loser)
+    private void UpdateRatings(string winner, string loser)
     {
         if (!Ratings.TryGetValue(winner, out var winnerRating) || !Ratings.TryGetValue(loser, out var loserRating))
         {
@@ -78,7 +89,15 @@ public class EloRatingSystem
 
     public MessageComponent GenerateResultsComponent()
     {
-        var sortedRatings = Ratings.OrderByDescending(pair => pair.Value).ToList();
+        List<KeyValuePair<string, double>> ratings;
+        int voterCount;
+        lock (_gate)
+        {
+            ratings = Ratings.ToList();
+            voterCount = Voters.Count;
+        }
+
+        var sortedRatings = ratings.OrderByDescending(pair => pair.Value).ToList();
 
         var container = new ContainerBuilder()
             .WithTextDisplay(new TextDisplayBuilder($"# {Title.Truncate(250)} | Final Results"))
@@ -96,7 +115,7 @@ public class EloRatingSystem
             var insights = new StringBuilder();
             insights.AppendLine($"🏆 **Winner{(winners.Count > 1 ? "s" : "")}:** {string.Join(", ", winners)}");
             insights.AppendLine($"⭐ **Highest Rating:** {highestRating:F2}");
-            insights.AppendLine($"👥 **Total Voters:** {Voters.Count}");
+            insights.AppendLine($"👥 **Total Voters:** {voterCount}");
             container.WithTextDisplay(new TextDisplayBuilder(insights.ToString()));
             container.WithSeparator();
         }

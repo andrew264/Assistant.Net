@@ -82,10 +82,10 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
             return;
         }
 
-        var userState = pollService.StartVotingSession(Context.User.Id, guildChannel.Id, eloSystem,
+        var prompt = pollService.StartVotingSession(Context.User.Id, guildChannel.Id, eloSystem,
             out var errorMessage);
-        if (userState != null)
-            await RespondEphemeralVotePromptAsync(eloSystem, userState).ConfigureAwait(false);
+        if (prompt != null)
+            await RespondEphemeralVotePromptAsync(eloSystem, prompt).ConfigureAwait(false);
         else
             await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
     }
@@ -116,12 +116,12 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
             return;
         }
 
-        if (pollService.TryEndPoll(guildChannel.Id, out var endedPoll) && endedPoll != null)
+        if (pollService.TryEndPoll(guildChannel.Id, eloSystem))
         {
-            var resultsComponent = endedPoll.GenerateResultsComponent();
+            var resultsComponent = eloSystem.GenerateResultsComponent();
             await RespondAsync(components: resultsComponent, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
             logger.LogInformation("Ended Elo poll '{Title}' in Channel {ChannelId} by User {UserId}",
-                endedPoll.Title, guildChannel.Id, Context.User.Id);
+                eloSystem.Title, guildChannel.Id, Context.User.Id);
         }
         else
         {
@@ -146,8 +146,8 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
 
         if (!Guid.TryParseExact(sessionId, "N", out var id) ||
             !pollService.TryAdvanceVotingSession(Context.User.Id, Context.Channel.Id, id, pairIndex,
-                preferFirstCandidate, out var userState, out var eloSystem) ||
-            userState == null || eloSystem == null)
+                preferFirstCandidate, out var prompt, out var eloSystem) ||
+            prompt == null || eloSystem == null)
         {
             await component.RespondAsync(
                     "This voting prompt is no longer active for you. Use your current prompt or try `/poll vote`.",
@@ -157,13 +157,13 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
         }
 
         await component.DeferAsync(true).ConfigureAwait(false);
-        await RespondEphemeralVotePromptAsync(eloSystem, userState, component).ConfigureAwait(false);
+        await RespondEphemeralVotePromptAsync(eloSystem, prompt, component).ConfigureAwait(false);
     }
 
-    private async Task RespondEphemeralVotePromptAsync(EloRatingSystem eloSystem, UserVotingState userState,
+    private async Task RespondEphemeralVotePromptAsync(EloRatingSystem eloSystem, VotingPrompt prompt,
         IComponentInteraction? interaction = null)
     {
-        var currentPair = userState.GetCurrentPair();
+        var currentPair = prompt.Pair;
 
         if (currentPair == null)
         {
@@ -187,13 +187,13 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
                     .ConfigureAwait(false);
 
             logger.LogInformation("User {UserId} completed voting for poll '{Title}' in Channel {ChannelId}",
-                userState.UserId, eloSystem.Title, userState.ChannelId);
+                prompt.UserId, eloSystem.Title, prompt.ChannelId);
         }
         else
         {
             var (c1, c2) = currentPair.Value;
-            var buttonContext = $"{userState.SessionId:N}:{userState.CurrentPairIndex}";
-            var progress = $"Pair {userState.CurrentPairIndex + 1} of {userState.ShuffledPairs.Count}";
+            var buttonContext = $"{prompt.SessionId:N}:{prompt.PairIndex}";
+            var progress = $"Pair {prompt.PairIndex + 1} of {prompt.PairCount}";
 
             var promptContainer = new ContainerBuilder()
                 .WithTextDisplay(new TextDisplayBuilder($"**{eloSystem.Title}** | {progress}"))

@@ -23,6 +23,7 @@ public sealed class CustomPlayer(IPlayerProperties<CustomPlayer, CustomPlayerOpt
 
     private readonly ILogger<CustomPlayer> _logger = properties.Logger;
     private readonly DiscordSocketClient _socketClient = properties.Options.Value.SocketClient;
+    private readonly SemaphoreSlim _statusUpdateGate = new(1, 1);
     private DateTimeOffset _lastStatusUpdate = DateTimeOffset.MinValue;
 
     private CancellationTokenSource? _statusUpdateCts;
@@ -103,37 +104,65 @@ public sealed class CustomPlayer(IPlayerProperties<CustomPlayer, CustomPlayerOpt
         var voiceChannel = guild?.GetVoiceChannel(voiceChannelId);
         if (voiceChannel is null) return;
 
-        var currentStatus = voiceChannel.Status ?? string.Empty;
-        if (!string.IsNullOrEmpty(currentStatus) && !currentStatus.StartsWith(StatusPrefix) && !isResetting) return;
-
-        if (_statusUpdateCts != null)
+        await _statusUpdateGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await _statusUpdateCts.CancelAsync().ConfigureAwait(false);
-            _statusUpdateCts.Dispose();
+            var currentStatus = voiceChannel.Status ?? string.Empty;
+            if (!string.IsNullOrEmpty(currentStatus) && !currentStatus.StartsWith(StatusPrefix) && !isResetting) return;
+
+            if (_statusUpdateCts is { } previous)
+            {
+                _statusUpdateCts = null;
+                using (previous)
+                {
+                    previous.Cancel();
+                }
+            }
+
+            var delay = StatusDebounceInterval - (DateTimeOffset.UtcNow - _lastStatusUpdate);
+            if (delay <= TimeSpan.Zero || isResetting)
+            {
+                await PerformStatusUpdateAsync(voiceChannel, status, isResetting).ConfigureAwait(false);
+            }
+            else
+            {
+                var pending = new CancellationTokenSource();
+                _statusUpdateCts = pending;
+                _ = UpdateStatusAfterDelayAsync(voiceChannel, status, delay, pending);
+            }
+        }
+        finally
+        {
+            _statusUpdateGate.Release();
+        }
+    }
+
+    private async Task UpdateStatusAfterDelayAsync(SocketVoiceChannel voiceChannel, string status, TimeSpan delay,
+        CancellationTokenSource pending)
+    {
+        try
+        {
+            await Task.Delay(delay, pending.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
         }
 
-        _statusUpdateCts = new CancellationTokenSource();
-        var token = _statusUpdateCts.Token;
+        await _statusUpdateGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // A reset or newer update may have replaced this request as its delay elapsed.
+            if (!ReferenceEquals(_statusUpdateCts, pending)) return;
 
-        var now = DateTimeOffset.UtcNow;
-        var timeSinceLast = now - _lastStatusUpdate;
-        var delay = StatusDebounceInterval - timeSinceLast;
-
-        if (delay <= TimeSpan.Zero || isResetting)
-            await PerformStatusUpdateAsync(voiceChannel, status, isResetting).ConfigureAwait(false);
-        else
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(delay, token).ConfigureAwait(false);
-                    if (token.IsCancellationRequested) return;
-                    await PerformStatusUpdateAsync(voiceChannel, status, isResetting).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                }
-            }, token);
+            _statusUpdateCts = null;
+            pending.Dispose();
+            await PerformStatusUpdateAsync(voiceChannel, status, false).ConfigureAwait(false);
+        }
+        finally
+        {
+            _statusUpdateGate.Release();
+        }
     }
 
     private async Task PerformStatusUpdateAsync(SocketVoiceChannel voiceChannel, string status, bool isResetting)

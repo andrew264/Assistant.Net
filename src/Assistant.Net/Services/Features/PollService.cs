@@ -46,11 +46,11 @@ public class PollService(ILogger<PollService> logger)
         }
     }
 
-    public bool TryEndPoll(ulong channelId, out EloRatingSystem? poll)
+    public bool TryEndPoll(ulong channelId, EloRatingSystem poll)
     {
         lock (_votingLock)
         {
-            if (!_activePolls.TryRemove(channelId, out poll)) return false;
+            if (!_activePolls.TryRemove(new KeyValuePair<ulong, EloRatingSystem>(channelId, poll))) return false;
 
             var sessionUsers = _userVotingStates.Values
                 .Where(state => state.ChannelId == channelId)
@@ -62,7 +62,7 @@ public class PollService(ILogger<PollService> logger)
         }
     }
 
-    public UserVotingState? StartVotingSession(ulong userId, ulong channelId, EloRatingSystem poll,
+    public VotingPrompt? StartVotingSession(ulong userId, ulong channelId, EloRatingSystem poll,
         out string? errorMessage)
     {
         lock (_votingLock)
@@ -96,17 +96,18 @@ public class PollService(ILogger<PollService> logger)
             var userState = new UserVotingState(userId, channelId, poll.GetShuffledCandidatePairings());
             _userVotingStates.Add(userId, userState);
             errorMessage = null;
-            return userState;
+            return userState.GetPrompt();
         }
     }
 
     public bool TryAdvanceVotingSession(ulong userId, ulong channelId, Guid sessionId, int pairIndex,
-        bool? preferFirstCandidate, out UserVotingState? userState, out EloRatingSystem? poll)
+        bool? preferFirstCandidate, out VotingPrompt? prompt, out EloRatingSystem? poll)
     {
         lock (_votingLock)
         {
             poll = null;
-            if (!_userVotingStates.TryGetValue(userId, out userState)) return false;
+            prompt = null;
+            if (!_userVotingStates.TryGetValue(userId, out var userState)) return false;
 
             var now = TimeProvider.System.GetTimestamp();
             if (HasExpired(userState, now))
@@ -128,11 +129,11 @@ public class PollService(ILogger<PollService> logger)
 
             if (userState.IsVotingComplete)
             {
-                foreach (var (winner, loser) in userState.Votes) poll.UpdateRatings(winner, loser);
-                poll.AddVoter(userId);
+                poll.RecordBallot(userId, userState.Votes);
                 _userVotingStates.Remove(userId);
             }
 
+            prompt = userState.GetPrompt();
             return true;
         }
     }

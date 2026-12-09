@@ -266,11 +266,10 @@ public class PlaylistService(
         if (playlist.Items.Count == 0)
             return new PlaylistOperationResult(false, "Playlist is empty, nothing to shuffle.");
 
-        var items = playlist.Items.ToList();
-        var random = new Random();
-        var shuffledItems = items.OrderBy(_ => random.Next()).ToList();
+        var items = playlist.Items.ToArray();
+        Random.Shared.Shuffle(items);
 
-        for (var i = 0; i < shuffledItems.Count; i++) shuffledItems[i].Position = i + 1;
+        for (var i = 0; i < items.Length; i++) items[i].Position = i + 1;
 
         try
         {

@@ -3,6 +3,7 @@ using Assistant.Net.Data.Enums;
 using Assistant.Net.Services.Data;
 using Assistant.Net.Services.Games.Logic;
 using Assistant.Net.Services.Games.Models;
+using Assistant.Net.Utilities;
 using Assistant.Net.Utilities.Ui;
 using Discord;
 using Discord.WebSocket;
@@ -57,10 +58,11 @@ public class GameSessionService(
     private readonly ConcurrentDictionary<string, GameSessionTracker<RpsGame>> _activeRpsGames = new();
     private readonly ConcurrentDictionary<string, GameSessionTracker<TicTacToeGame>> _activeTicTacToeGames = new();
 
+    private readonly AsyncKeyedLock<string> _gameLocks = new();
+
     // --- RPS ---
 
-    public GameCreationResult StartRpsGame(IUser player1, GameOpponent opponent, ulong channelId, ulong messageId,
-        ulong guildId)
+    public GameCreationResult StartRpsGame(IUser player1, GameOpponent opponent, ulong channelId, ulong messageId)
     {
         var player2 = opponent switch
         {
@@ -73,8 +75,12 @@ public class GameSessionService(
 
         var game = new RpsGame(player1.Id, player1.Username, player1.IsBot, player2.Id, player2.Username,
             player2.IsBot);
-        var tracker = new GameSessionTracker<RpsGame>(game, channelId, messageId);
         var gameKey = messageId.ToString();
+        var component = GameUiFactory.BuildRpsGameComponent(messageId, game);
+        if (game.BothPlayersChosen)
+            return new GameCreationSucceeded(component, gameKey);
+
+        var tracker = new GameSessionTracker<RpsGame>(game, channelId, messageId);
 
         if (!_activeRpsGames.TryAdd(gameKey, tracker))
         {
@@ -84,21 +90,6 @@ public class GameSessionService(
 
         logger.LogInformation("[RPS] Started game ({MessageId}): {P1} vs {P2}", messageId, player1.Username,
             player2.Username);
-
-        var component = GameUiFactory.BuildRpsGameComponent(messageId, game);
-
-        if (game.BothPlayersChosen)
-        {
-            logger.LogDebug("[RPS] Game {MessageId} involves bot(s) and choices are made, will resolve quickly.",
-                messageId);
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(100).ConfigureAwait(false);
-                if (_activeRpsGames.TryGetValue(gameKey, out var immediateTracker) &&
-                    immediateTracker.Game.BothPlayersChosen)
-                    await ProcessRpsEndOfGame(gameKey, immediateTracker, guildId).ConfigureAwait(false);
-            });
-        }
 
         return new GameCreationSucceeded(component, gameKey);
     }
@@ -137,8 +128,9 @@ public class GameSessionService(
     }
 
     public async Task<GameUpdateResult> ProcessRpsChoiceAsync(string gameKey, IUser user, RpsChoice choice,
-        ulong guildId)
+        ulong guildId, Func<MessageComponent, Task>? publish = null)
     {
+        using var gameLock = await _gameLocks.AcquireAsync(gameKey).ConfigureAwait(false);
         if (!_activeRpsGames.TryGetValue(gameKey, out var tracker))
             return new GameNotFound("This Rock Paper Scissors game has ended or is invalid.");
 
@@ -166,18 +158,21 @@ public class GameSessionService(
         var messageId = ulong.Parse(gameKey);
 
         if (!game.BothPlayersChosen)
-            return new GameUpdateSucceeded(GameUiFactory.BuildRpsGameComponent(messageId, game));
+            return await PublishUpdateAsync(
+                new GameUpdateSucceeded(GameUiFactory.BuildRpsGameComponent(messageId, game)),
+                publish).ConfigureAwait(false);
 
         await ProcessRpsEndOfGame(gameKey, tracker, guildId).ConfigureAwait(false);
-        return new GameUpdateEnded(GameUiFactory.BuildRpsGameComponent(messageId, game));
+        return await PublishUpdateAsync(new GameUpdateEnded(GameUiFactory.BuildRpsGameComponent(messageId, game)),
+            publish).ConfigureAwait(false);
     }
 
     public bool IsRpsGameActive(string gameKey) => _activeRpsGames.ContainsKey(gameKey);
-    public RpsGame? GetRpsGame(string gameKey) => _activeRpsGames.GetValueOrDefault(gameKey)?.Game;
 
     // --- Tic Tac Toe ---
 
-    public GameCreationResult StartTicTacToeGame(IUser player1User, GameOpponent opponent, ulong channelId,
+    public async Task<GameCreationResult> StartTicTacToeGameAsync(IUser player1User, GameOpponent opponent,
+        ulong channelId,
         ulong messageId)
     {
         var player2User = opponent switch
@@ -192,7 +187,7 @@ public class GameSessionService(
 
         var gameId = Guid.NewGuid().ToString();
         IUser playerX, playerO;
-        if (new Random().Next(0, 2) == 0)
+        if (Random.Shared.Next(2) == 0)
         {
             playerX = player1User;
             playerO = player2User;
@@ -205,6 +200,8 @@ public class GameSessionService(
 
         var game = new TicTacToeGame(playerX.Id, playerX.Username, playerX.IsBot, playerO.Id, playerO.Username,
             playerO.IsBot, gameId);
+        await PlayTicTacToeBotTurnAsync(game).ConfigureAwait(false);
+        var component = GameUiFactory.BuildTicTacToeComponent(game);
         var tracker = new GameSessionTracker<TicTacToeGame>(game, channelId, messageId);
 
         if (!_activeTicTacToeGames.TryAdd(gameId, tracker))
@@ -216,13 +213,13 @@ public class GameSessionService(
         logger.LogInformation("[TTT] Started game {GameId}: {PlayerX} (X) vs {PlayerO} (O)", gameId, playerX.Username,
             playerO.Username);
 
-        var component = GameUiFactory.BuildTicTacToeComponent(game);
         return new GameCreationSucceeded(component, gameId);
     }
 
     public async Task<GameUpdateResult> ProcessTicTacToeMoveAsync(string gameId, IUser user, int row, int col,
-        ulong guildId)
+        ulong guildId, Func<MessageComponent, Task>? publish = null)
     {
+        using var gameLock = await _gameLocks.AcquireAsync(gameId).ConfigureAwait(false);
         if (!_activeTicTacToeGames.TryGetValue(gameId, out var tracker))
             return new GameNotFound("This game session has expired or is invalid.");
 
@@ -237,26 +234,29 @@ public class GameSessionService(
         if (!game.MakeMove(row, col))
             return new InvalidGameMove("That spot is already taken!");
 
-        if (game is { IsGameOver: false, CurrentPlayerIsBot: true })
-        {
-            var botMoveCoords = await game.GetBestMoveAsync().ConfigureAwait(false);
-            if (botMoveCoords.HasValue)
-                game.MakeMove(botMoveCoords.Value.row, botMoveCoords.Value.col);
-            else
-                logger.LogError("[TTT] Bot failed to determine a move in game {GameId} when it should have.",
-                    game.GameId);
-        }
+        await PlayTicTacToeBotTurnAsync(game).ConfigureAwait(false);
 
         var component = GameUiFactory.BuildTicTacToeComponent(game);
 
         if (!game.IsGameOver)
-            return new GameUpdateSucceeded(component);
+            return await PublishUpdateAsync(new GameUpdateSucceeded(component), publish).ConfigureAwait(false);
 
         _activeTicTacToeGames.TryRemove(game.GameId, out _);
         await ProcessTicTacToeEndOfGame(game, guildId).ConfigureAwait(false);
         logger.LogInformation("[TTT] Game {GameId} ended. Result: {Result}", game.GameId, game.Result);
 
-        return new GameUpdateEnded(component);
+        return await PublishUpdateAsync(new GameUpdateEnded(component), publish).ConfigureAwait(false);
+    }
+
+    private async Task PlayTicTacToeBotTurnAsync(TicTacToeGame game)
+    {
+        if (game is not { IsGameOver: false, CurrentPlayerIsBot: true }) return;
+
+        var move = await game.GetBestMoveAsync().ConfigureAwait(false);
+        if (move is { } coords)
+            game.MakeMove(coords.row, coords.col);
+        else
+            logger.LogError("[TTT] Bot failed to determine a move in game {GameId} when it should have.", game.GameId);
     }
 
     private async Task ProcessTicTacToeEndOfGame(TicTacToeGame game, ulong guildId)
@@ -285,7 +285,6 @@ public class GameSessionService(
     }
 
     public bool IsTicTacToeGameActive(string gameKey) => _activeTicTacToeGames.ContainsKey(gameKey);
-    public TicTacToeGame? GetTicTacToeGame(string gameKey) => _activeTicTacToeGames.GetValueOrDefault(gameKey)?.Game;
 
     // --- Hand Cricket ---
 
@@ -297,6 +296,7 @@ public class GameSessionService(
             return new GamePlayersInvalid("Bots cannot play Hand Cricket!");
 
         var game = new HandCricketGame(player1.Id, player1.Username, player2.Id, player2.Username);
+        var component = GameUiFactory.BuildHandCricketComponent(game);
         var tracker = new GameSessionTracker<HandCricketGame>(game, channelId, messageId);
 
         if (!_activeHandCricketGames.TryAdd(game.GameId, tracker))
@@ -308,15 +308,13 @@ public class GameSessionService(
         logger.LogInformation("[HC] Started game {GameId}: {P1} vs {P2} in Channel {ChannelId}", game.GameId,
             player1.Username, player2.Username, channelId);
 
-        return new GameCreationSucceeded(
-            GameUiFactory.BuildHandCricketComponent(game),
-            game.GameId
-        );
+        return new GameCreationSucceeded(component, game.GameId);
     }
 
     public async Task<GameUpdateResult> ProcessHandCricketActionAsync(string gameId, IUser user, string action,
-        string data, ulong guildId)
+        string data, ulong guildId, Func<MessageComponent, Task>? publish = null)
     {
+        using var gameLock = await _gameLocks.AcquireAsync(gameId).ConfigureAwait(false);
         if (!_activeHandCricketGames.TryGetValue(gameId, out var tracker))
             return new GameNotFound("This Hand Cricket game has ended or is invalid.");
 
@@ -409,7 +407,9 @@ public class GameSessionService(
                                     await ProcessHandCricketEndOfGame(game, guildId).ConfigureAwait(false);
                                     logger.LogInformation("[HC] Game {GameId} finished.", game.GameId);
 
-                                    return new GameUpdateEnded(GameUiFactory.BuildHandCricketComponent(game));
+                                    return await PublishUpdateAsync(
+                                            new GameUpdateEnded(GameUiFactory.BuildHandCricketComponent(game)), publish)
+                                        .ConfigureAwait(false);
                                 }
                             }
                         }
@@ -431,9 +431,11 @@ public class GameSessionService(
                 break;
         }
 
-        return !string.IsNullOrEmpty(userVisibleErrorMessage)
-            ? new GameUpdateFailed(userVisibleErrorMessage)
-            : new GameUpdateSucceeded(GameUiFactory.BuildHandCricketComponent(game));
+        if (!string.IsNullOrEmpty(userVisibleErrorMessage))
+            return new GameUpdateFailed(userVisibleErrorMessage);
+
+        return await PublishUpdateAsync(new GameUpdateSucceeded(GameUiFactory.BuildHandCricketComponent(game)),
+            publish).ConfigureAwait(false);
     }
 
     private async Task ProcessHandCricketEndOfGame(HandCricketGame game, ulong guildId)
@@ -476,46 +478,37 @@ public class GameSessionService(
 
     public bool IsHandCricketGameActive(string gameKey) => _activeHandCricketGames.ContainsKey(gameKey);
 
-    public HandCricketGame? GetHandCricketGame(string gameKey) =>
-        _activeHandCricketGames.GetValueOrDefault(gameKey)?.Game;
-
-    // --- Sweeping Mechanisms ---
-
-    public List<GameSessionTracker<RpsGame>> GetAndRemoveExpiredRpsGames(TimeSpan timeout)
+    private static async Task<GameUpdateResult> PublishUpdateAsync(GameUpdateCompleted result,
+        Func<MessageComponent, Task>? publish)
     {
-        var expired = new List<GameSessionTracker<RpsGame>>();
-        var cutoffTime = DateTimeOffset.UtcNow - timeout;
+        // Callers publish under the game lock so an earlier move cannot overwrite a later one.
+        if (publish is not null)
+            await publish(result.Component).ConfigureAwait(false);
 
-        foreach (var kvp in _activeRpsGames)
-            if (kvp.Value.LastInteractionTime < cutoffTime)
-                if (_activeRpsGames.TryRemove(kvp.Key, out var tracker))
-                    expired.Add(tracker);
-
-        return expired;
+        return result;
     }
 
-    public List<GameSessionTracker<TicTacToeGame>> GetAndRemoveExpiredTicTacToeGames(TimeSpan timeout)
+    public Task<List<GameSessionTracker<RpsGame>>> GetAndRemoveExpiredRpsGamesAsync(TimeSpan timeout) =>
+        GetAndRemoveExpiredGamesAsync(_activeRpsGames, timeout);
+
+    public Task<List<GameSessionTracker<TicTacToeGame>>> GetAndRemoveExpiredTicTacToeGamesAsync(TimeSpan timeout) =>
+        GetAndRemoveExpiredGamesAsync(_activeTicTacToeGames, timeout);
+
+    public Task<List<GameSessionTracker<HandCricketGame>>> GetAndRemoveExpiredHandCricketGamesAsync(TimeSpan timeout) =>
+        GetAndRemoveExpiredGamesAsync(_activeHandCricketGames, timeout);
+
+    private async Task<List<GameSessionTracker<T>>> GetAndRemoveExpiredGamesAsync<T>(
+        ConcurrentDictionary<string, GameSessionTracker<T>> games, TimeSpan timeout)
     {
-        var expired = new List<GameSessionTracker<TicTacToeGame>>();
+        var expired = new List<GameSessionTracker<T>>();
         var cutoffTime = DateTimeOffset.UtcNow - timeout;
 
-        foreach (var kvp in _activeTicTacToeGames)
-            if (kvp.Value.LastInteractionTime < cutoffTime)
-                if (_activeTicTacToeGames.TryRemove(kvp.Key, out var tracker))
-                    expired.Add(tracker);
-
-        return expired;
-    }
-
-    public List<GameSessionTracker<HandCricketGame>> GetAndRemoveExpiredHandCricketGames(TimeSpan timeout)
-    {
-        var expired = new List<GameSessionTracker<HandCricketGame>>();
-        var cutoffTime = DateTimeOffset.UtcNow - timeout;
-
-        foreach (var kvp in _activeHandCricketGames)
-            if (kvp.Value.LastInteractionTime < cutoffTime)
-                if (_activeHandCricketGames.TryRemove(kvp.Key, out var tracker))
-                    expired.Add(tracker);
+        foreach (var entry in games)
+        {
+            using var gameLock = await _gameLocks.AcquireAsync(entry.Key).ConfigureAwait(false);
+            if (entry.Value.LastInteractionTime < cutoffTime && games.TryRemove(entry))
+                expired.Add(entry.Value);
+        }
 
         return expired;
     }

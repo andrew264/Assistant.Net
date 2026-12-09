@@ -37,10 +37,9 @@ public class GameModule(
 
         GameOpponent gameOpponent = player2 is null ? new BotOpponent() : player2;
         var creationResult =
-            gameSessionService.StartRpsGame(player1, gameOpponent, Context.Channel.Id, messageId,
-                Context.Guild?.Id ?? 0);
+            gameSessionService.StartRpsGame(player1, gameOpponent, Context.Channel.Id, messageId);
 
-        if (creationResult is not GameCreationSucceeded(var component, var gameKey))
+        if (creationResult is not GameCreationSucceeded(var component, _))
         {
             var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ?? "Failed to start RPS game.";
             await responseMessage.ModifyAsync(props => props.Content = errorMessage).ConfigureAwait(false);
@@ -62,21 +61,6 @@ public class GameModule(
                 messageId);
             await responseMessage.ModifyAsync(props => props.Content = "Failed to set up game buttons.")
                 .ConfigureAwait(false);
-            return;
-        }
-
-        var game = gameSessionService.GetRpsGame(gameKey);
-        if (game is { BothPlayersChosen: true })
-        {
-            var updateResult = await gameSessionService.ProcessRpsChoiceAsync(gameKey, player1,
-                game.GetChoice(player1.Id), Context.Guild?.Id ?? 0).ConfigureAwait(false);
-            if (updateResult is GameUpdateEnded(var endComponent))
-                await responseMessage.ModifyAsync(props =>
-                {
-                    props.Content = "";
-                    props.Components = endComponent;
-                    props.Flags = MessageFlags.ComponentsV2;
-                }).ConfigureAwait(false);
         }
     }
 
@@ -104,10 +88,11 @@ public class GameModule(
         var responseMessage = await ReplyAsync("Starting Tic Tac Toe...").ConfigureAwait(false);
 
         GameOpponent gameOpponent = player2User is null ? new BotOpponent() : player2User;
-        var creationResult =
-            gameSessionService.StartTicTacToeGame(player1User, gameOpponent, Context.Channel.Id, responseMessage.Id);
+        var creationResult = await gameSessionService
+            .StartTicTacToeGameAsync(player1User, gameOpponent, Context.Channel.Id, responseMessage.Id)
+            .ConfigureAwait(false);
 
-        if (creationResult is not GameCreationSucceeded(var component, var gameKey))
+        if (creationResult is not GameCreationSucceeded(var component, _))
         {
             var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ??
                                "Failed to start Tic Tac Toe game.";
@@ -121,25 +106,6 @@ public class GameModule(
             props.Components = component;
             props.Flags = MessageFlags.ComponentsV2;
         }).ConfigureAwait(false);
-
-        var game = gameSessionService.GetTicTacToeGame(gameKey);
-        if (game is { IsGameOver: false, CurrentPlayerIsBot: true })
-        {
-            var botMove = await game.GetBestMoveAsync().ConfigureAwait(false);
-            if (botMove.HasValue)
-            {
-                var (row, col) = botMove.Value;
-                var updateResult = await gameSessionService.ProcessTicTacToeMoveAsync(gameKey,
-                    Context.Client.CurrentUser, row, col, Context.Guild?.Id ?? 0).ConfigureAwait(false);
-                if (updateResult is GameUpdateCompleted(var updatedComponent))
-                    await responseMessage.ModifyAsync(props =>
-                    {
-                        props.Content = "";
-                        props.Components = updatedComponent;
-                        props.Flags = MessageFlags.ComponentsV2;
-                    }).ConfigureAwait(false);
-            }
-        }
     }
 
     [Command("handcricket", RunMode = RunMode.Async)]

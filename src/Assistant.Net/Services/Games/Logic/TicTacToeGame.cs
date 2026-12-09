@@ -22,7 +22,6 @@ public class TicTacToeGame
     private const PlayerMarker Player1Marker = PlayerMarker.X;
     private const PlayerMarker Player2Marker = PlayerMarker.O;
 
-    private readonly Random _random = new();
 
     public TicTacToeGame(ulong player1Id, string player1Name, bool p1IsBot, ulong player2Id, string player2Name,
         bool p2IsBot, string gameId)
@@ -151,7 +150,7 @@ public class TicTacToeGame
             "I've already won, you just don't know it yet.",
             "Well, get Forked!"
         ];
-        return taunts[_random.Next(taunts.Length)];
+        return taunts[Random.Shared.Next(taunts.Length)];
     }
 
     private ((int row, int col) move, int? score)? FindBestMoveInternal()
@@ -160,7 +159,7 @@ public class TicTacToeGame
         var availableMoves = GetEmptyCells(Board);
 
         if (availableMoves.Count == BoardSize * BoardSize)
-            return (availableMoves[_random.Next(availableMoves.Count)], null);
+            return (availableMoves[Random.Shared.Next(availableMoves.Count)], null);
 
         var isMaximizing = botMarker == PlayerMarker.O;
         var bestScore = isMaximizing ? int.MinValue : int.MaxValue;
@@ -203,10 +202,10 @@ public class TicTacToeGame
         }
 
         if (bestMoves.Count > 0)
-            return (bestMoves[_random.Next(bestMoves.Count)], bestScore);
+            return (bestMoves[Random.Shared.Next(bestMoves.Count)], bestScore);
 
         if (availableMoves.Count > 0)
-            return (availableMoves[_random.Next(availableMoves.Count)], null);
+            return (availableMoves[Random.Shared.Next(availableMoves.Count)], null);
 
         return null;
     }

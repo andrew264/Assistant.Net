@@ -10,8 +10,8 @@ public class UserVotingState(ulong userId, ulong channelId, List<(string Candida
     internal Guid SessionId { get; } = Guid.NewGuid();
     internal long LastActivity { get; set; } = TimeProvider.System.GetTimestamp();
     internal List<(string Winner, string Loser)> Votes { get; } = [];
-    public List<(string Candidate1, string Candidate2)> ShuffledPairs { get; } = shuffledPairs;
-    public int CurrentPairIndex { get; set; }
+    private List<(string Candidate1, string Candidate2)> ShuffledPairs { get; } = shuffledPairs;
+    public int CurrentPairIndex { get; internal set; }
 
     public bool IsVotingComplete => CurrentPairIndex >= ShuffledPairs.Count;
 
@@ -20,4 +20,15 @@ public class UserVotingState(ulong userId, ulong channelId, List<(string Candida
         if (CurrentPairIndex >= ShuffledPairs.Count) return null;
         return ShuffledPairs[CurrentPairIndex];
     }
+
+    internal VotingPrompt GetPrompt() =>
+        new(UserId, ChannelId, SessionId, CurrentPairIndex, ShuffledPairs.Count, GetCurrentPair());
 }
+
+public record VotingPrompt(
+    ulong UserId,
+    ulong ChannelId,
+    Guid SessionId,
+    int PairIndex,
+    int PairCount,
+    (string Candidate1, string Candidate2)? Pair);

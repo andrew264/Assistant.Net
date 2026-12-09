@@ -18,7 +18,6 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
     private static List<string>? _deathMsgsTemplate;
     private static readonly Lock TemplateLock = new();
     private static readonly List<string> Flames = ["Friends", "Lovers", "Angry", "Married", "Enemies", "Soulmates"];
-    private static readonly Random Random = new();
 
     private readonly DiscordSocketClient _client;
     private readonly DiscordOptions _options;
@@ -104,10 +103,10 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
 
     private string GetDeathMessage(SocketUser target, SocketUser killer)
     {
-        if (Random.NextDouble() < 0.1)
+        if (Random.Shared.NextDouble() < 0.1)
             (target, killer) = (killer, target);
 
-        var template = _deathMsgsTemplate![Random.Next(_deathMsgsTemplate.Count)];
+        var template = _deathMsgsTemplate![Random.Shared.Next(_deathMsgsTemplate.Count)];
 
         return template
             .Replace("{user1}", target.Mention)
@@ -128,10 +127,10 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
         }
 
         var description = user.Id == _options.OwnerId
-            ? $"[8{new string('=', Random.Next(7, 13))}D](https://www.youtube.com/watch?v=dQw4w9WgXcQ \"Ran out of Tape while measuring\")"
+            ? $"[8{new string('=', Random.Shared.Next(7, 13))}D](https://www.youtube.com/watch?v=dQw4w9WgXcQ \"Ran out of Tape while measuring\")"
             : user.IsBot
                 ? "404 Not Found"
-                : $"8{new string('=', Random.Next(0, 10))}D";
+                : $"8{new string('=', Random.Shared.Next(0, 10))}D";
 
         var container = new ContainerBuilder()
             .WithSection(section =>

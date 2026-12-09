@@ -5,7 +5,6 @@ namespace Assistant.Net.Services.Games.Logic;
 public class RpsGame
 {
     private readonly Dictionary<ulong, RpsChoice> _choices = new();
-    private readonly Random _random = new();
 
     public RpsGame(ulong player1Id, string player1Name, bool p1IsBot, ulong player2Id, string player2Name, bool p2IsBot)
     {
@@ -43,7 +42,7 @@ public class RpsGame
     private RpsChoice GetRandomChoice()
     {
         var choices = new[] { RpsChoice.Rock, RpsChoice.Paper, RpsChoice.Scissors };
-        return choices[_random.Next(choices.Length)];
+        return choices[Random.Shared.Next(choices.Length)];
     }
 
     public bool MakeChoice(ulong playerId, RpsChoice choice)
