@@ -247,7 +247,7 @@ public class MusicService(
         return TrackLoadResultInfo.FromError(lavalinkResult.Exception?.Message ?? "Unknown error", query);
     }
 
-    private static string CleanQuery(string query)
+    internal static string CleanQuery(string query)
     {
         var trimmed = query.Trim();
 

@@ -359,11 +359,7 @@ public class PlaylistInteractionModule(
         var playlist = await GetPlaylistByIdAsync(playlistId);
         if (playlist == null) return;
 
-        var (player, isError) =
-            await GetVerifiedPlayerAsync(PlayerChannelBehavior.Join, MemberVoiceStateBehavior.RequireSame);
-        if (isError || player == null) return;
-
-        var result = await ProcessAddTrackLogic(player, playlist.Name, modal.Query);
+        var result = await ProcessAddTrackLogic(playlist.Name, modal.Query).ConfigureAwait(false);
 
         var updatedPlaylist = await GetPlaylistByIdAsync(playlistId);
         if (updatedPlaylist != null)
@@ -424,38 +420,46 @@ public class PlaylistInteractionModule(
         return (true, msg);
     }
 
-    private async Task<(bool Success, string Message)> ProcessAddTrackLogic(CustomPlayer player, string playlistName,
-        string? query)
+    private async Task<(bool Success, string Message)> ProcessAddTrackLogic(string playlistName, string? query)
     {
-        var tracksToAdd = new List<LavalinkTrack>();
+        IReadOnlyCollection<LavalinkTrack> tracksToAdd;
+        query = MusicService.CleanQuery(query ?? string.Empty);
 
-        if (!string.IsNullOrWhiteSpace(query))
+        if (query.Length == 0)
         {
-            await MusicService.LoadAndQueueTrackAsync(player, query, Context.User)
+            var (player, _) = await MusicService.GetPlayerForContextAsync(
+                    Context.Guild, Context.User, Context.Channel, PlayerChannelBehavior.None,
+                    MemberVoiceStateBehavior.RequireSame)
                 .ConfigureAwait(false);
 
-            var resolutionScope = new LavalinkApiResolutionScope(player.ApiClient);
-            var isUrl = Uri.TryCreate(query, UriKind.Absolute, out _);
-            var searchMode = isUrl ? TrackSearchMode.None : TrackSearchMode.YouTube;
-            var lavalinkResult = await audioService.Tracks.LoadTracksAsync(query, searchMode, resolutionScope)
-                .ConfigureAwait(false);
+            if (player?.CurrentTrack is not { } currentTrack)
+                return (false, "Please provide a song/URL, or play a song to add the current one.");
 
-            if (lavalinkResult.IsPlaylist)
-                tracksToAdd.AddRange(lavalinkResult.Tracks);
-            else if (lavalinkResult.Track != null)
-                tracksToAdd.Add(lavalinkResult.Track);
-            else if (!lavalinkResult.Tracks.IsEmpty)
-                tracksToAdd.Add(lavalinkResult.Tracks.First());
-            else
-                return (false, "No tracks found.");
-        }
-        else if (player.CurrentTrack != null)
-        {
-            tracksToAdd.Add(player.CurrentTrack);
+            tracksToAdd = [currentTrack];
         }
         else
         {
-            return (false, "Please provide a song/URL, or play a song to add the current one.");
+            var isUrl = Uri.TryCreate(query, UriKind.Absolute, out _);
+            var searchMode = isUrl ? TrackSearchMode.None : TrackSearchMode.YouTube;
+            TrackLoadResult lavalinkResult;
+            try
+            {
+                lavalinkResult = await audioService.Tracks.LoadTracksAsync(query, searchMode).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Could not load tracks for playlist add in guild {GuildId}", Context.Guild.Id);
+                return (false, "An error occurred while loading tracks.");
+            }
+
+            if (lavalinkResult.IsPlaylist)
+                tracksToAdd = lavalinkResult.Tracks;
+            else if (lavalinkResult.Track != null)
+                tracksToAdd = [lavalinkResult.Track];
+            else if (!lavalinkResult.Tracks.IsEmpty)
+                tracksToAdd = [lavalinkResult.Tracks[0]];
+            else
+                return (false, "No tracks found.");
         }
 
         var opResult = await playlistService.AddTracksToPlaylistAsync(Context.User.Id, Context.Guild.Id, playlistName,
