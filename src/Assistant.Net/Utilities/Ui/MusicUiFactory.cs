@@ -16,6 +16,9 @@ public static class MusicUiFactory
     private const int QueueItemsPerPage = 10;
     private const int WrappedItemsPerPage = 5;
 
+    internal static int GetQueuePageCount(int queueCount) =>
+        Math.Max(1, (int)Math.Ceiling((double)queueCount / QueueItemsPerPage));
+
     public static (MessageComponent? Components, string? ErrorMessage) BuildQueueComponents(
         CustomPlayer player,
         int currentPage,
@@ -52,7 +55,7 @@ public static class MusicUiFactory
         var queueCount = player.Queue.Count;
         if (queueCount > 0)
         {
-            var totalPages = (int)Math.Ceiling((double)queueCount / QueueItemsPerPage);
+            var totalPages = GetQueuePageCount(queueCount);
             currentPage = Math.Clamp(currentPage, 1, totalPages);
 
             container.WithTextDisplay(new TextDisplayBuilder($"## Next Up ({currentPage}/{totalPages})"));

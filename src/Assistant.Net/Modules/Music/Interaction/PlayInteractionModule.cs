@@ -31,24 +31,19 @@ public class PlayInteractionModule(MusicService musicService, ILogger<PlayIntera
 
         foreach (var track in topTracks)
         {
-            var trackInfo = new SectionBuilder()
-                .AddComponent(new TextDisplayBuilder(
-                    $"**{track.Title.Truncate(80)}**\nby {track.Author.Truncate(80)}"))
-                .AddComponent(new TextDisplayBuilder(
-                    $"Duration: {track.Duration:mm\\:ss} | Source: {track.SourceName ?? "Unknown"}"));
-
-            var customId = $"play_search:{Context.User.Id}:{track.Uri?.ToString() ?? string.Empty}";
-            if (customId.Length <= 100 && track.Uri != null)
+            var trackInfo = $"**{track.Title.Truncate(80)}**\nby {track.Author.Truncate(80)}\n" +
+                            $"Duration: {track.Duration:mm\\:ss} | Source: {track.SourceName ?? "Unknown"}";
+            if (track.Uri is null)
             {
-                trackInfo.WithAccessory(new ButtonBuilder("Select", customId, ButtonStyle.Secondary));
-            }
-            else
-            {
-                var reason = track.Uri == null ? "(Missing URI)" : "(URI too long for button)";
-                trackInfo.AddComponent(new TextDisplayBuilder($"*Cannot be selected via button {reason}*"));
+                container.WithTextDisplay(
+                    new TextDisplayBuilder($"{trackInfo}\n*Cannot be selected via button (Missing URI)*"));
+                continue;
             }
 
-            container.AddComponent(trackInfo);
+            var customId = MusicService.CreateSearchSelectionId(Context.User.Id, track.Uri);
+            container.WithSection(new SectionBuilder()
+                .AddComponent(new TextDisplayBuilder(trackInfo))
+                .WithAccessory(new ButtonBuilder("Select", customId, ButtonStyle.Secondary)));
         }
 
         container.WithActionRow(new ActionRowBuilder()
@@ -104,11 +99,19 @@ public class PlayInteractionModule(MusicService musicService, ILogger<PlayIntera
     }
 
     [ComponentInteraction("play_search:*:*", true)]
-    public async Task HandleSearchResultSelection(ulong requesterId, string uri)
+    public async Task HandleSearchResultSelection(ulong requesterId, string token)
     {
         if (Context.User.Id != requesterId)
         {
             await RespondAsync("Only the person who started the search can select a track.", ephemeral: true)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var uri = MusicService.GetSearchSelectionUri(requesterId, token);
+        if (uri is null)
+        {
+            await RespondAsync("This search result has expired. Run the search again.", ephemeral: true)
                 .ConfigureAwait(false);
             return;
         }

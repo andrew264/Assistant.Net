@@ -13,6 +13,7 @@ using Lavalink4NET.Players.Queued;
 using Lavalink4NET.Rest;
 using Lavalink4NET.Rest.Entities.Tracks;
 using Lavalink4NET.Tracks;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -23,6 +24,7 @@ public class MusicService(
     MusicHistoryService musicHistoryService,
     IOptions<MusicOptions> musicOptions,
     DiscordSocketClient client,
+    IMemoryCache memoryCache,
     ILogger<MusicService> logger)
 {
     private const int MaxRetryAttempts = 2;
@@ -263,6 +265,16 @@ public class MusicService(
 
         return trimmed;
     }
+
+    internal string CreateSearchSelectionId(ulong requesterId, Uri uri)
+    {
+        var token = Guid.NewGuid().ToString("N");
+        memoryCache.Set((requesterId, token), uri.ToString(), TimeSpan.FromMinutes(15));
+        return $"play_search:{requesterId}:{token}";
+    }
+
+    internal string? GetSearchSelectionUri(ulong requesterId, string token) =>
+        memoryCache.Get<string>((requesterId, token));
 
     public async Task<LavalinkTrack?> GetTrackFromSearchSelectionAsync(CustomPlayer player, string uri)
     {

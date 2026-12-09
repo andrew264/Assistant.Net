@@ -1,5 +1,6 @@
 using Assistant.Net.Services.Music;
 using Assistant.Net.Services.Music.Logic;
+using Assistant.Net.Utilities.Ui;
 using Discord;
 using Discord.Interactions;
 using Lavalink4NET.Clients;
@@ -15,8 +16,6 @@ public class QueueInteractionModule(
     ILogger<QueueInteractionModule> logger)
     : InteractionModuleBase<SocketInteractionContext>
 {
-    private const int ItemsPerPage = 4;
-
     private async Task ModifyOrFollowupWithQueueAsync(CustomPlayer player, int currentPage, ulong interactionMessageId,
         bool ephemeral = false)
     {
@@ -24,29 +23,13 @@ public class QueueInteractionModule(
             MusicService.BuildQueueComponents(player, currentPage, interactionMessageId, Context.User.Id);
 
         if (error != null)
-        {
-            try
-            {
-                await ModifyOriginalResponseAsync(props =>
-                {
-                    props.Content = error;
-                    props.Embed = null;
-                    props.Components = new ComponentBuilder().Build();
-                }).ConfigureAwait(false);
-            }
-            catch
-            {
-                await FollowupAsync(error, ephemeral: true).ConfigureAwait(false);
-            }
-
-            return;
-        }
+            components = new ComponentBuilderV2().WithTextDisplay(error).Build();
 
         try
         {
             await ModifyOriginalResponseAsync(props =>
             {
-                props.Content = "";
+                props.Content = null;
                 props.Components = components;
                 props.Flags = MessageFlags.ComponentsV2;
             }).ConfigureAwait(false);
@@ -94,7 +77,7 @@ public class QueueInteractionModule(
             return;
         }
 
-        await DeferAsync(true).ConfigureAwait(false);
+        await DeferAsync().ConfigureAwait(false);
 
         var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
             Context.Guild, Context.User, Context.Channel,
@@ -104,25 +87,11 @@ public class QueueInteractionModule(
         if (player is null)
         {
             var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            try
-            {
-                await ModifyOriginalResponseAsync(props =>
-                {
-                    props.Content = errorMessage;
-                    props.Embed = null;
-                    props.Components = new ComponentBuilder().Build();
-                }).ConfigureAwait(false);
-            }
-            catch
-            {
-                await FollowupAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            }
-
+            await FollowupAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
             return;
         }
 
-        var queueCount = player.Queue.Count;
-        var totalPages = queueCount > 0 ? (int)Math.Ceiling((double)queueCount / ItemsPerPage) : 1;
+        var totalPages = MusicUiFactory.GetQueuePageCount(player.Queue.Count);
         var newPage = currentPage;
 
         switch (action)

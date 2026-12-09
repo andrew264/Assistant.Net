@@ -1,4 +1,5 @@
 using Assistant.Net.Services.Music;
+using Assistant.Net.Services.Music.Logic;
 using Discord;
 using Discord.Commands;
 using Lavalink4NET.Clients;
@@ -29,11 +30,21 @@ public class QueueModule(MusicService musicService, ILogger<QueueModule> logger)
         }
 
         var reply = await ReplyAsync("Loading Queue...").ConfigureAwait(false);
+        await ShowQueueAsync(reply, player).ConfigureAwait(false);
+    }
 
-        var (components, _) = MusicService.BuildQueueComponents(player, 0, reply.Id, Context.User.Id);
+    private async Task ShowQueueAsync(IUserMessage reply, CustomPlayer player)
+    {
+        var (components, error) = MusicService.BuildQueueComponents(player, 1, reply.Id, Context.User.Id);
+        if (error is not null)
+        {
+            await reply.ModifyAsync(props => props.Content = error).ConfigureAwait(false);
+            return;
+        }
+
         await reply.ModifyAsync(props =>
         {
-            props.Content = "";
+            props.Content = null;
             props.Components = components;
             props.Flags = MessageFlags.ComponentsV2;
         }).ConfigureAwait(false);
@@ -83,18 +94,13 @@ public class QueueModule(MusicService musicService, ILogger<QueueModule> logger)
         if (isError || player is null) return;
 
         var (success, message) = await MusicService.ShuffleQueueAsync(player).ConfigureAwait(false);
-        var reply = await ReplyAsync(message, allowedMentions: AllowedMentions.None, flags: MessageFlags.ComponentsV2)
+        var reply = await ReplyAsync(message, allowedMentions: AllowedMentions.None)
             .ConfigureAwait(false);
-        if (success) await Context.Message.AddReactionAsync(new Emoji("🔀")).ConfigureAwait(false);
+        if (!success) return;
 
-        var (components, _) = MusicService.BuildQueueComponents(player, 0, reply.Id, Context.User.Id);
+        await Context.Message.AddReactionAsync(new Emoji("🔀")).ConfigureAwait(false);
         await Task.Delay(2000).ConfigureAwait(false);
-        await reply.ModifyAsync(props =>
-        {
-            props.Content = "";
-            props.Components = components;
-            props.Flags = MessageFlags.ComponentsV2;
-        }).ConfigureAwait(false);
+        await ShowQueueAsync(reply, player).ConfigureAwait(false);
     }
 
     [Command("move")]

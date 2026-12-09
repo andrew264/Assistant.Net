@@ -39,7 +39,7 @@ public class NowPlayingInteractionModule(
 
         var components =
             MusicUiFactory.BuildNowPlayingDisplay(player, Context.Guild.Id, musicOptions.Value.MaxPlayerVolumePercent);
-        await RespondAsync(components: components).ConfigureAwait(false);
+        await RespondAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
         var message = await GetOriginalResponseAsync().ConfigureAwait(false);
 
         nowPlayingService.TrackNowPlayingMessage(message, Context.Guild.Id);

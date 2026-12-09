@@ -13,6 +13,8 @@ public class ReminderModule(ReminderService reminderService)
     : InteractionModuleBase<SocketInteractionContext>
 {
     [SlashCommand("remind", "Set a reminder for yourself, another user, or a channel.")]
+    [CommandContextType(InteractionContextType.Guild)]
+    [RequireContext(ContextType.Guild)]
     public async Task RemindAsync(
         [Summary("target", "Who or what to remind (User or Channel). Leave empty for yourself.")]
         IMentionable? target = null)
@@ -75,6 +77,7 @@ public class ReminderModule(ReminderService reminderService)
     }
 
     [ModalInteraction("remind:create:modal:*:*", true)]
+    [RequireContext(ContextType.Guild)]
     public async Task HandleCreateModalAsync(string targetIdStr, string typeStr, ReminderCreateModal modal)
     {
         await DeferAsync().ConfigureAwait(false);
@@ -194,9 +197,9 @@ public class ReminderModule(ReminderService reminderService)
     }
 
     [ComponentInteraction(ReminderUiBuilder.IdPage + ":*", true)]
-    private async Task HandlePaginationAsync(int page)
+    public async Task HandlePaginationAsync(int page)
     {
-        await DeferAsync(true).ConfigureAwait(false);
+        await DeferAsync().ConfigureAwait(false);
         var reminders = await reminderService.ListUserRemindersAsync(Context.User.Id).ConfigureAwait(false);
         var components = ReminderUiBuilder.BuildReminderList(reminders, Context.User, page);
 
