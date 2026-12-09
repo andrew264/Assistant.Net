@@ -1,6 +1,7 @@
 using System.Text;
 using Assistant.Net.Data.Enums;
 using Assistant.Net.Services.Core;
+using Assistant.Net.Services.Data;
 using Assistant.Net.Services.Features;
 using Assistant.Net.Utilities.Ui;
 using Discord;
@@ -14,6 +15,7 @@ public class VoiceLogger(
     DiscordSocketClient client,
     ILogger<VoiceLogger> logger,
     WebhookService webhookService,
+    MessageCleanupQueue messageCleanup,
     LoggingConfigService loggingConfigService)
     : IHostedService
 {
@@ -99,8 +101,9 @@ public class VoiceLogger(
                 logger.LogInformation("[UPDATE] Voice {GuildName}: @{User}: {Action}", member.Guild.Name,
                     member.Username, actionDescription.ToString().Replace("\n", " "));
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {

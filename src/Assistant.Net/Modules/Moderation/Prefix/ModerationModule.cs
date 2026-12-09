@@ -1,4 +1,5 @@
 using System.Net;
+using Assistant.Net.Services.Data;
 using Discord;
 using Discord.Commands;
 using Discord.Net;
@@ -8,7 +9,8 @@ using Microsoft.Extensions.Logging;
 namespace Assistant.Net.Modules.Moderation.Prefix;
 
 [RequireContext(ContextType.Guild)]
-public class ModerationModule(ILogger<ModerationModule> logger) : ModuleBase<SocketCommandContext>
+public class ModerationModule(ILogger<ModerationModule> logger, MessageCleanupQueue messageCleanup)
+    : ModuleBase<SocketCommandContext>
 {
     private const int MaxMessagesPerBulkDelete = 100;
     private const int ManageGuildLimit = 20;
@@ -135,7 +137,7 @@ public class ModerationModule(ILogger<ModerationModule> logger) : ModuleBase<Soc
             logger.LogInformation(
                 "[MOD ACTION] clear: {User} deleted {Count} messages in #{Channel} ({Guild})",
                 Context.User, deletedCount, textChannel.Name, Context.Guild.Name);
-            _ = Task.Delay(5000).ContinueWith(_ => message.DeleteAsync().ConfigureAwait(false)).ConfigureAwait(false);
+            await messageCleanup.ScheduleAsync(message.Channel.Id, message.Id, 5_000).ConfigureAwait(false);
         }
         catch (HttpException ex) when (ex.HttpCode == HttpStatusCode.Forbidden)
         {

@@ -1,6 +1,7 @@
 using System.Net;
 using Assistant.Net.Modules.Shared.Attributes;
 using Assistant.Net.Options;
+using Assistant.Net.Services.Data;
 using Discord;
 using Discord.Commands;
 using Discord.Net;
@@ -9,7 +10,10 @@ using Microsoft.Extensions.Options;
 
 namespace Assistant.Net.Modules.Admin.Prefix;
 
-public class PurgeModule(ILogger<PurgeModule> logger, IOptions<DiscordOptions> options)
+public class PurgeModule(
+    ILogger<PurgeModule> logger,
+    IOptions<DiscordOptions> options,
+    MessageCleanupQueue messageCleanup)
     : ModuleBase<SocketCommandContext>
 {
     [Command("purgeuser", RunMode = RunMode.Async)]
@@ -111,7 +115,7 @@ public class PurgeModule(ILogger<PurgeModule> logger, IOptions<DiscordOptions> o
         if (matchingMessages.Count == 0)
         {
             var reply = await ReplyAsync("No matching messages found to delete.");
-            _ = Task.Delay(30000).ContinueWith(_ => reply.DeleteAsync().ConfigureAwait(false));
+            await messageCleanup.ScheduleAsync(reply.Channel.Id, reply.Id, 30_000).ConfigureAwait(false);
             return;
         }
 
@@ -173,19 +177,19 @@ public class PurgeModule(ILogger<PurgeModule> logger, IOptions<DiscordOptions> o
             logger.LogInformation("[PURGE] {User} deleted {Count} messages in {Guild}: #{Channel}",
                 Context.User.Username, deletedCount, Context.Guild.Name, textChannel.Name);
             var reply = await ReplyAsync($"Deleted {deletedCount} messages.").ConfigureAwait(false);
-            _ = Task.Delay(30000).ContinueWith(_ => reply.DeleteAsync());
+            await messageCleanup.ScheduleAsync(reply.Channel.Id, reply.Id, 30_000).ConfigureAwait(false);
         }
         catch (HttpException ex)
         {
             logger.LogError(ex, "[PURGE] HTTP error during message deletion.");
             var reply = await ReplyAsync($"An error occurred: {ex.Message}").ConfigureAwait(false);
-            _ = Task.Delay(30000).ContinueWith(_ => reply.DeleteAsync());
+            await messageCleanup.ScheduleAsync(reply.Channel.Id, reply.Id, 30_000).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "[PURGE] General error during message deletion.");
             var reply = await ReplyAsync("An unexpected error occurred while deleting messages.").ConfigureAwait(false);
-            _ = Task.Delay(30000).ContinueWith(_ => reply.DeleteAsync());
+            await messageCleanup.ScheduleAsync(reply.Channel.Id, reply.Id, 30_000).ConfigureAwait(false);
         }
     }
 

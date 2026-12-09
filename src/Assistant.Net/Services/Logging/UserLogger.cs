@@ -1,5 +1,6 @@
 using Assistant.Net.Data.Enums;
 using Assistant.Net.Services.Core;
+using Assistant.Net.Services.Data;
 using Assistant.Net.Services.Features;
 using Assistant.Net.Utilities;
 using Assistant.Net.Utilities.Ui;
@@ -14,6 +15,7 @@ public class UserLogger(
     DiscordSocketClient client,
     ILogger<UserLogger> logger,
     WebhookService webhookService,
+    MessageCleanupQueue messageCleanup,
     IHttpClientFactory httpClientFactory,
     LoggingConfigService loggingConfigService)
     : IHostedService
@@ -76,8 +78,9 @@ public class UserLogger(
                 logger.LogInformation("[UPDATE] Nickname {GuildName}: @{OldName} -> @{NewName}", after.Guild.Name,
                     before.DisplayName, after.DisplayName);
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -128,8 +131,9 @@ public class UserLogger(
                         guild.Name,
                         before, after);
 
-                    if (logConfig.DeleteDelayMs > 0)
-                        _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                    await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                            webhookLease.WebhookId)
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -170,8 +174,9 @@ public class UserLogger(
                 ).ConfigureAwait(false);
                 logger.LogInformation("[GUILD] Leave @{User}: {GuildName}", user.Username, guild.Name);
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -207,8 +212,9 @@ public class UserLogger(
                 ).ConfigureAwait(false);
                 logger.LogInformation("[GUILD] Join @{User}: {GuildName}", member.Username, member.Guild.Name);
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -256,8 +262,9 @@ public class UserLogger(
                 logger.LogInformation("[GUILD] Ban @{User}: {GuildName}. Reason: {Reason}", user.Username, guild.Name,
                     banReason);
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -292,8 +299,9 @@ public class UserLogger(
                 ).ConfigureAwait(false);
                 logger.LogInformation("[GUILD] Unban @{User}: {GuildName}", user.Username, guild.Name);
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {

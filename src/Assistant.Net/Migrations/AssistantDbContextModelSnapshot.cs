@@ -18,13 +18,13 @@ partial class AssistantDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130125051_InitialCreate";
+    public override string LastMigrationId => "20261209100348_AddPendingMessageDeletions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "game_type", new[] { "tic_tac_toe", "rps", "hand_cricket" });
@@ -219,6 +219,33 @@ partial class AssistantDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("Guilds");
+            });
+
+        modelBuilder.Entity("Assistant.Net.Data.Entities.PendingMessageDeletion", b =>
+            {
+                b.Property<decimal>("MessageId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<decimal>("ChannelId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<Guid?>("ClaimId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("FailedAttempts")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal?>("WebhookId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.HasKey("MessageId");
+
+                b.HasIndex("NextAttemptAt", "MessageId");
+
+                b.ToTable("PendingMessageDeletions");
             });
 
         modelBuilder.Entity("Assistant.Net.Data.Entities.PlayHistoryEntity", b =>

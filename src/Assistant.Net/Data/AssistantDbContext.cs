@@ -14,6 +14,7 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
     public DbSet<PlaylistItemEntity> PlaylistItems { get; set; }
     public DbSet<GameStatEntity> GameStats { get; set; }
     public DbSet<ReminderEntity> Reminders { get; set; }
+    public DbSet<PendingMessageDeletion> PendingMessageDeletions { get; set; }
     public DbSet<StarredMessageEntity> StarredMessages { get; set; }
     public DbSet<DmRelayMappingEntity> DmRelayMappings { get; set; }
     public DbSet<TunnelEntity> Tunnels { get; set; }
@@ -81,6 +82,12 @@ public class AssistantDbContext(DbContextOptions<AssistantDbContext> options) : 
         {
             e.Property(x => x.Version).IsRowVersion();
             e.HasIndex(x => new { x.GuildId, x.OriginalMessageId }).IsUnique();
+        });
+        modelBuilder.Entity<PendingMessageDeletion>(e =>
+        {
+            e.HasKey(x => x.MessageId);
+            e.Property(x => x.MessageId).ValueGeneratedNever();
+            e.HasIndex(x => new { x.NextAttemptAt, x.MessageId });
         });
         modelBuilder.Entity<DmRelayMappingEntity>(e => { e.HasIndex(x => x.RelayMessageId); });
         modelBuilder.Entity<TunnelEntity>(e =>

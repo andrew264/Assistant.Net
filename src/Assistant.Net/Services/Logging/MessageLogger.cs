@@ -1,5 +1,6 @@
 using Assistant.Net.Data.Enums;
 using Assistant.Net.Services.Core;
+using Assistant.Net.Services.Data;
 using Assistant.Net.Services.Features;
 using Assistant.Net.Utilities.Ui;
 using Discord;
@@ -13,6 +14,7 @@ public class MessageLogger(
     DiscordSocketClient client,
     ILogger<MessageLogger> logger,
     WebhookService webhookService,
+    MessageCleanupQueue messageCleanup,
     LoggingConfigService loggingConfigService)
     : IHostedService
 {
@@ -67,8 +69,9 @@ public class MessageLogger(
                 ).ConfigureAwait(false);
                 logger.LogInformation("[MESSAGE EDIT] @{User} in #{Channel}", author.Username, guildChannel.Name);
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -114,8 +117,9 @@ public class MessageLogger(
                 ).ConfigureAwait(false);
                 logger.LogInformation("[MESSAGE DELETE] @{User} in #{Channel}", author.Username, guildChannel.Name);
 
-                if (logConfig.DeleteDelayMs > 0)
-                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
+                await messageCleanup.ScheduleAsync(webhookLease.ChannelId, msgId, logConfig.DeleteDelayMs,
+                        webhookLease.WebhookId)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex)
             {

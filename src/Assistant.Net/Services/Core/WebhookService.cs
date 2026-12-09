@@ -89,12 +89,12 @@ public class WebhookService(
         var webhook = existing ?? await CreateWebhookAsync(guildChannel, integrationChannel, webhookName,
             defaultAvatarUrl).ConfigureAwait(false);
 
-        return webhook is null ? null : CacheWebhook(cacheKey, webhook);
+        return webhook is null ? null : CacheWebhook(cacheKey, channelId, webhook);
     }
 
-    private WebhookClientLease CacheWebhook(string cacheKey, IWebhook webhook)
+    private WebhookClientLease CacheWebhook(string cacheKey, ulong channelId, IWebhook webhook)
     {
-        var entry = new CachedWebhook(webhook);
+        var entry = new CachedWebhook(channelId, webhook);
         // Acquire before publishing because eviction can run as soon as the entry is added.
         var lease = entry.TryRent()!;
         try
@@ -209,41 +209,28 @@ public class WebhookService(
     {
         private CachedWebhook? _entry;
 
-        internal WebhookClientLease(CachedWebhook entry) => _entry = entry;
+        internal WebhookClientLease(CachedWebhook entry)
+        {
+            _entry = entry;
+        }
 
         public DiscordWebhookClient Client => Entry.Client;
+        public ulong ChannelId => Entry.ChannelId;
+        public ulong WebhookId => Entry.WebhookId;
 
         private CachedWebhook Entry => _entry ?? throw new ObjectDisposedException(nameof(WebhookClientLease));
-
-        public Task DeleteMessageAfterDelayAsync(ulong messageId, int delayMs, ILogger logger) =>
-            DeleteMessageAfterDelayAsync(Entry.Webhook, messageId, delayMs, logger);
-
-        private static async Task DeleteMessageAfterDelayAsync(IWebhook webhook, ulong messageId, int delayMs,
-            ILogger logger)
-        {
-            try
-            {
-                // Use the original webhook even if the cache entry expires during the delay.
-                await Task.Delay(delayMs).ConfigureAwait(false);
-                using var deletionClient = new DiscordWebhookClient(webhook, new DiscordRestConfig());
-                await deletionClient.DeleteMessageAsync(messageId).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to delete webhook message {MessageId}.", messageId);
-            }
-        }
 
         public void Dispose() => Interlocked.Exchange(ref _entry, null)?.Return();
     }
 
-    internal sealed class CachedWebhook(IWebhook webhook)
+    internal sealed class CachedWebhook(ulong channelId, IWebhook webhook)
     {
         private readonly Lock _gate = new();
         private int _renters;
         private bool _retired;
 
-        public IWebhook Webhook { get; } = webhook;
+        public ulong ChannelId { get; } = channelId;
+        public ulong WebhookId { get; } = webhook.Id;
         public DiscordWebhookClient Client { get; } = new(webhook, new DiscordRestConfig());
 
         public WebhookClientLease? TryRent()

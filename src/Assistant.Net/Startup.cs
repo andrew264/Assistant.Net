@@ -73,6 +73,7 @@ builder.Services.AddSingleton(new DiscordSocketConfig
 });
 
 builder.Services.AddSingleton<DiscordSocketClient>();
+builder.Services.AddSingleton<IDiscordClient>(p => p.GetRequiredService<DiscordSocketClient>());
 builder.Services.AddSingleton<IRestClientProvider>(x => x.GetRequiredService<DiscordSocketClient>());
 builder.Services.AddSingleton<CommandService>();
 builder.Services.AddSingleton(provider =>
@@ -151,6 +152,7 @@ builder.Services.AddSingleton<BotSettingsService>();
 builder.Services.AddSingleton<TunnelConfigService>();
 builder.Services.AddSingleton<ReminderService>();
 builder.Services.AddSingleton<WebhookService>();
+builder.Services.AddSingleton<MessageCleanupQueue>();
 builder.Services.AddSingleton<MusicService>();
 
 // External APIs
@@ -178,6 +180,7 @@ builder.Services.AddHostedService(p => p.GetRequiredService<NowPlayingService>()
 builder.Services.AddHostedService<DiscordBotService>();
 builder.Services.AddHostedService<InteractionHandler>();
 builder.Services.AddHostedService<ReminderWorker>();
+builder.Services.AddHostedService<MessageCleanupWorker>();
 
 var app = builder.Build();
 
