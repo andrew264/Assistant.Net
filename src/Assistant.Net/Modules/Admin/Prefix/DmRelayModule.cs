@@ -63,6 +63,15 @@ public class DmRelayModule(
             await ReplyAsync($"Failed to send DM to {user.Mention}. User might have DMs disabled or blocked the bot.",
                 allowedMentions: AllowedMentions.None).ConfigureAwait(false);
         }
+        catch (HttpException httpEx) when (httpEx.DiscordCode ==
+                                           DiscordErrorCode.CannotSendMessagesToThisUserDueToHavingNoMutualGuilds)
+        {
+            logger.LogError(httpEx, "Failed to send dm command to user {UserId} because there are no mutual guilds",
+                user.Id);
+            await Context.Message.AddReactionAsync(Emoji.Parse("❌")).ConfigureAwait(false);
+            await ReplyAsync($"Failed to send DM to {user.Mention}. The bot shares no servers with this user.",
+                allowedMentions: AllowedMentions.None).ConfigureAwait(false);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to send dm command to user {UserId}", user.Id);

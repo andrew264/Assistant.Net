@@ -343,7 +343,9 @@ public class ReminderService(
                 .ConfigureAwait(false);
             logger.LogInformation("Sent DM reminder (ID: {Id}) to User {TargetUserId}", reminder.Id, targetId);
         }
-        catch (HttpException hex) when (hex.DiscordCode == DiscordErrorCode.CannotSendMessageToUser)
+        catch (HttpException hex) when (hex.DiscordCode is
+                                            DiscordErrorCode.CannotSendMessageToUser or
+                                            DiscordErrorCode.CannotSendMessagesToThisUserDueToHavingNoMutualGuilds)
         {
             logger.LogWarning("Cannot send DM reminder to User {TargetUserId} (ID {Id}). Sending to original channel.",
                 targetId, reminder.Id);

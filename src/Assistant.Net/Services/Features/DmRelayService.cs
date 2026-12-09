@@ -246,6 +246,12 @@ public class DmRelayService(
         {
             dmChannel = await user.CreateDMChannelAsync().ConfigureAwait(false);
         }
+        catch (HttpException httpEx) when (httpEx.DiscordCode ==
+                                           DiscordErrorCode.CannotSendMessagesToThisUserDueToHavingNoMutualGuilds)
+        {
+            await ReportNoMutualGuildsAsync(httpEx).ConfigureAwait(false);
+            return;
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to create DM channel for user {UserId}", userId);
@@ -285,6 +291,11 @@ public class DmRelayService(
                 "Failed to send DM. User might have DMs disabled or blocked the bot.",
                 messageReference: message.Reference).ConfigureAwait(false);
         }
+        catch (HttpException httpEx) when (httpEx.DiscordCode ==
+                                           DiscordErrorCode.CannotSendMessagesToThisUserDueToHavingNoMutualGuilds)
+        {
+            await ReportNoMutualGuildsAsync(httpEx).ConfigureAwait(false);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to send owner relay DM to user {UserId}", userId);
@@ -293,6 +304,14 @@ public class DmRelayService(
         finally
         {
             AttachmentUtils.DisposeFileAttachments(files);
+        }
+
+        async Task ReportNoMutualGuildsAsync(HttpException exception)
+        {
+            logger.LogError(exception, "Failed to send DM to user {UserId} because there are no mutual guilds", userId);
+            await message.AddReactionAsync(Emoji.Parse("❌")).ConfigureAwait(false);
+            await message.Channel.SendMessageAsync("Failed to send DM. The bot shares no servers with this user.",
+                messageReference: message.Reference).ConfigureAwait(false);
         }
     }
 
