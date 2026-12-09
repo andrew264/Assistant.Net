@@ -396,7 +396,24 @@ public class MusicService(
         logger.LogDebug("[MusicService:{GuildId}] Stopped and cleared queue by {User}", guildId,
             requester.Username);
 
-        PlayerStopped?.Invoke(guildId);
+        await NotifyPlayerStoppedAsync(guildId).ConfigureAwait(false);
+    }
+
+    private async Task NotifyPlayerStoppedAsync(ulong guildId)
+    {
+        var handlers = PlayerStopped;
+        if (handlers is null) return;
+
+        foreach (Func<ulong, Task> handler in handlers.GetInvocationList())
+            try
+            {
+                await handler(guildId).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "PlayerStopped handler {Handler} failed for guild {GuildId}.",
+                    handler.Method.Name, guildId);
+            }
     }
 
     public async Task<(bool Success, string Message)> SeekAsync(CustomPlayer player, IUser requester, string timeInput)

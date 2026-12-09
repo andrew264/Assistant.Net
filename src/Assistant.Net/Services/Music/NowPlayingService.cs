@@ -69,12 +69,8 @@ public class NowPlayingService(
 
     private Task OnPlayerStoppedAsync(ulong guildId)
     {
-        return Task.Run(async () =>
-        {
-            logger.LogDebug("[NP Service] Player stopped for guild {GuildId}, ensuring NP message is removed.",
-                guildId);
-            await RemoveNowPlayingMessageAsync(guildId).ConfigureAwait(false);
-        });
+        logger.LogDebug("[NP Service] Player stopped for guild {GuildId}, ensuring NP message is removed.", guildId);
+        return RemoveNowPlayingMessageAsync(guildId);
     }
 
     private Task OnQueueEmptiedAsync(ulong guildId, CustomPlayer player)
