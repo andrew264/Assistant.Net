@@ -233,7 +233,9 @@ public class RedditModule(
         bool allowNsfw, int limit)
     {
         if (!redditOptions.Value.IsValid)
-            throw new InvalidOperationException("Reddit client is not configured in config.yaml.");
+            throw new InvalidOperationException(
+                "Configure the Reddit section in appsettings.json or set the Reddit__ClientId, Reddit__ClientSecret, " +
+                "Reddit__Username, and Reddit__Password environment variables.");
 
         var postsData =
             await redditService.GetTopPostsAsync(subreddit, 100, timeFilter, allowNsfw)

@@ -1,9 +1,11 @@
+using Assistant.Net.Options;
 using Assistant.Net.Utilities;
 using Discord.Commands;
+using Microsoft.Extensions.Options;
 
 namespace Assistant.Net.Modules.Utility.Prefix;
 
-public class MathModule : ModuleBase<SocketCommandContext>
+public class MathModule(IOptions<DiscordOptions> options) : ModuleBase<SocketCommandContext>
 {
     [Command("calc", RunMode = RunMode.Async)]
     [Alias("math", "calculate", "eval")]
@@ -11,7 +13,7 @@ public class MathModule : ModuleBase<SocketCommandContext>
     {
         if (string.IsNullOrWhiteSpace(expression))
         {
-            await ReplyAsync("Please provide a mathematical expression. Example: `.calc 2 + 2 * 4`");
+            await ReplyAsync($"Please provide a mathematical expression. Try `{options.Value.Prefix}calc 2 + 2 * 4`.");
             return;
         }
 

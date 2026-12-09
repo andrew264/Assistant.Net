@@ -44,7 +44,7 @@ public static class TunnelUiBuilder
         var container = new ContainerBuilder()
             .WithTextDisplay(new TextDisplayBuilder(title))
             .WithTextDisplay(new TextDisplayBuilder(
-                $"Run `/tunnel link code:{invite.Code}` in any destination channel or thread within **5 minutes**.@"))
+                $"Run `/tunnel link code:{invite.Code}` in any destination channel or thread within **5 minutes**."))
             .WithSeparator()
             .WithTextDisplay(new TextDisplayBuilder(info.ToString().TrimEnd()));
 
