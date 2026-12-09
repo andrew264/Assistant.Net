@@ -21,38 +21,18 @@ public class InfoPrefixModule(
     {
         var targetUser = user ?? Context.User;
 
-        FileAttachment? fileAttachment = null;
-        try
-        {
-            var (components, attachment, errorMessage) =
-                await UserUtils.GenerateAvatarComponentsAsync(targetUser, httpClientFactory, logger)
-                    .ConfigureAwait(false);
-            fileAttachment = attachment;
+        await UserUtils.SendAvatarAsync(targetUser, httpClientFactory, logger,
+            (attachment, components) => Context.Channel.SendFileAsync(attachment, components: components,
+                flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None,
+                messageReference: new MessageReference(Context.Message.Id)),
+            error => ReplyAsync(error, allowedMentions: AllowedMentions.None),
+            ReportUnexpectedErrorAsync).ConfigureAwait(false);
 
-            if (errorMessage != null || components == null || !fileAttachment.HasValue)
-            {
-                await ReplyAsync(errorMessage ?? "An unknown error occurred while fetching the avatar.",
-                    allowedMentions: AllowedMentions.None).ConfigureAwait(false);
-                return;
-            }
-
-            await Context.Channel.SendFileAsync(
-                fileAttachment.Value,
-                components: components,
-                flags: MessageFlags.ComponentsV2,
-                allowedMentions: AllowedMentions.None,
-                messageReference: new MessageReference(Context.Message.Id)
-            ).ConfigureAwait(false);
-        }
-        catch (Exception ex)
+        Task ReportUnexpectedErrorAsync(Exception ex)
         {
             logger.LogError(ex, "Error sending avatar for {User} in prefix command", targetUser.Username);
-            await ReplyAsync($"An error occurred while fetching the avatar for {targetUser.Username}.",
-                allowedMentions: AllowedMentions.None).ConfigureAwait(false);
-        }
-        finally
-        {
-            fileAttachment?.Dispose();
+            return ReplyAsync($"An error occurred while fetching the avatar for {targetUser.Username}.",
+                allowedMentions: AllowedMentions.None);
         }
     }
 
@@ -61,13 +41,7 @@ public class InfoPrefixModule(
     [Summary("Get information about a user.")]
     public async Task UserInfoPrefixCommand([Summary("The user to get information about.")] IUser? user = null)
     {
-        var targetUser = user ?? Context.User;
-
-        var showSensitiveInfo = false;
-        if (Context.User is SocketGuildUser requestingGuildUser)
-            showSensitiveInfo = requestingGuildUser.GuildPermissions.Administrator;
-
-        var components = await UserUtils.GenerateUserInfoV2Async(targetUser, showSensitiveInfo, userService, client)
+        var components = await UserUtils.GenerateUserInfoForRequesterAsync(Context.User, user, userService, client)
             .ConfigureAwait(false);
 
         await ReplyAsync(components: components, allowedMentions: AllowedMentions.None,

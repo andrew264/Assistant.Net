@@ -8,6 +8,36 @@ namespace Assistant.Net.Utilities;
 
 public static class UserUtils
 {
+    internal static async Task SendAvatarAsync(IUser targetUser, IHttpClientFactory httpClientFactory, ILogger logger,
+        Func<FileAttachment, MessageComponent, Task> sendAsync, Func<string, Task> reportErrorAsync,
+        Func<Exception, Task> reportUnexpectedErrorAsync)
+    {
+        FileAttachment? fileAttachment = null;
+        try
+        {
+            var (components, attachment, errorMessage) =
+                await GenerateAvatarComponentsAsync(targetUser, httpClientFactory, logger).ConfigureAwait(false);
+            fileAttachment = attachment;
+
+            if (errorMessage is not null || components is null || !fileAttachment.HasValue)
+            {
+                await reportErrorAsync(errorMessage ?? "An unknown error occurred while fetching the avatar.")
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            await sendAsync(fileAttachment.Value, components).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await reportUnexpectedErrorAsync(ex).ConfigureAwait(false);
+        }
+        finally
+        {
+            fileAttachment?.Dispose();
+        }
+    }
+
     public static async Task<(MessageComponent? Components, FileAttachment? Attachment, string? ErrorMessage)>
         GenerateAvatarComponentsAsync(IUser targetUser, IHttpClientFactory httpClientFactory, ILogger logger)
     {
@@ -91,6 +121,13 @@ public static class UserUtils
                     $"User ID: {after.Id} | {TimestampTag.FromDateTimeOffset(DateTimeOffset.UtcNow)}"));
 
         return (new ComponentBuilderV2(container).Build(), attachments);
+    }
+
+    internal static Task<MessageComponent> GenerateUserInfoForRequesterAsync(IUser requester, IUser? user,
+        UserService userService, DiscordSocketClient client)
+    {
+        var showSensitiveInfo = requester is SocketGuildUser guildUser && guildUser.GuildPermissions.Administrator;
+        return GenerateUserInfoV2Async(user ?? requester, showSensitiveInfo, userService, client);
     }
 
     public static async Task<MessageComponent> GenerateUserInfoV2Async(IUser targetUser, bool showSensitiveInfo,

@@ -1,5 +1,4 @@
 using Assistant.Net.Services.Music;
-using Assistant.Net.Services.Music.Logic;
 using Assistant.Net.Utilities.Filters;
 using Discord;
 using Discord.Commands;
@@ -13,24 +12,13 @@ namespace Assistant.Net.Modules.Music.Prefix;
 public class FiltersModule(MusicService musicService, ILogger<FiltersModule> logger)
     : MusicPrefixModuleBase(musicService, logger)
 {
-    private async Task<(CustomPlayer? Player, bool IsError)> GetPlayerForFilterCommandAsync()
-    {
-        var (player, isError) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
-            .ConfigureAwait(false);
-        if (isError || player is null) return (null, true);
-
-        if (player.CurrentTrack is not null) return (player, false);
-        await ReplyAsync("No music is currently playing to apply filters to.", allowedMentions: AllowedMentions.None)
-            .ConfigureAwait(false);
-        return (null, true);
-    }
-
     [Command("filter")]
     [Alias("filters", "fx")]
     [Summary("Open music filter control panel.")]
     public async Task OpenFilterMenuAsync()
     {
-        var (player, isError) = await GetPlayerForFilterCommandAsync().ConfigureAwait(false);
+        var (player, isError) = await GetVerifiedPlayerAsync(
+            memberBehavior: MemberVoiceStateBehavior.RequireSame, requireCurrentTrack: true).ConfigureAwait(false);
         if (isError || player is null) return;
 
         var components = FilterUiBuilder.BuildFilterUi(player, Context.User.Id, "view_eq");

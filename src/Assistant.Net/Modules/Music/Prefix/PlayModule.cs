@@ -1,12 +1,10 @@
 using System.Text.RegularExpressions;
-using Assistant.Net.Models.Music;
 using Assistant.Net.Services.Music;
 using Assistant.Net.Utilities;
 using Discord;
 using Discord.Commands;
 using Lavalink4NET.Clients;
 using Lavalink4NET.Players;
-using Lavalink4NET.Tracks;
 using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Prefix;
@@ -19,47 +17,6 @@ public class PlayModule(MusicService musicService, ILogger<PlayModule> logger)
         with(StringComparer.OrdinalIgnoreCase),
         ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".opus", ".webm", ".mp4"
     ];
-
-    private async Task HandleSearchResultsUi(IReadOnlyList<LavalinkTrack> tracks, string originalQuery)
-    {
-        var topTracks = tracks.Take(5).ToList();
-        if (topTracks.Count == 0)
-        {
-            await ReplyAsync("No search results found.").ConfigureAwait(false);
-            return;
-        }
-
-        var container = new ContainerBuilder()
-            .WithTextDisplay(new TextDisplayBuilder($"**🔎 Search Results for:** `{originalQuery.Truncate(100)}`"))
-            .WithTextDisplay(new TextDisplayBuilder($"*Select a track to add to the queue, <@{Context.User.Id}>:*"))
-            .WithSeparator();
-
-        foreach (var track in topTracks)
-        {
-            var trackInfo = $"**{track.Title.Truncate(80)}**\nby {track.Author.Truncate(80)}\n" +
-                            $"Duration: {track.Duration:mm\\:ss} | Source: {track.SourceName ?? "Unknown"}";
-            if (track.Uri is null)
-            {
-                container.WithTextDisplay(
-                    new TextDisplayBuilder($"{trackInfo}\n*Cannot be selected via button (Missing URI)*"));
-                continue;
-            }
-
-            var customId = MusicService.CreateSearchSelectionId(Context.User.Id, track.Uri);
-            container.WithSection(new SectionBuilder()
-                .AddComponent(new TextDisplayBuilder(trackInfo))
-                .WithAccessory(new ButtonBuilder("Select", customId, ButtonStyle.Secondary)));
-        }
-
-        // For prefix commands, a cancel button that deletes the message is appropriate.
-        container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Cancel", $"play_search_cancel:{Context.User.Id}", ButtonStyle.Danger));
-
-        var components = new ComponentBuilderV2().WithContainer(container).Build();
-
-        await Context.Channel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2)
-            .ConfigureAwait(false);
-    }
 
     [Command("play", RunMode = RunMode.Async)]
     [Alias("p")]
@@ -78,32 +35,12 @@ public class PlayModule(MusicService musicService, ILogger<PlayModule> logger)
 
         if (isError || player is null) return;
 
-        if (string.IsNullOrWhiteSpace(query)) // No query means pause/resume
-        {
-            var (_, message) = await MusicService.PauseOrResumeAsync(player, Context.User).ConfigureAwait(false);
-            await ReplyAsync(message).ConfigureAwait(false);
-            return;
-        }
-
-        var loadResult = await MusicService.LoadAndQueueTrackAsync(player, query, Context.User, preferredTitle)
+        await MusicService.HandlePlayRequestAsync(player, Context.User, query, preferredTitle,
+                $"*Select a track to add to the queue, <@{Context.User.Id}>:*",
+                (message, _) => ReplyAsync(message),
+                components =>
+                    Context.Channel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2))
             .ConfigureAwait(false);
-
-        await (loadResult switch
-        {
-            TrackLoaded(var track, _) => ConfirmAndStartAsync(
-                $"Added to queue: {track.Title.AsMarkdownLink(track.Uri?.ToString())}"),
-            PlaylistLoaded(var tracks, var playlist, var originalQuery) => ConfirmAndStartAsync(
-                $"Added {tracks.Count} tracks from playlist '{playlist.Name.AsMarkdownLink(originalQuery)}' to queue."),
-            SearchResultsLoaded(var tracks, var originalQuery) => HandleSearchResultsUi(tracks, originalQuery),
-            NoMatchesResult(var originalQuery) => ReplyAsync($"❌ No results found for: `{originalQuery}`"),
-            LoadFailedResult(var error, _) => ReplyAsync($"❌ Failed to load track(s): {error}")
-        }).ConfigureAwait(false);
-
-        async Task ConfirmAndStartAsync(string message)
-        {
-            await ReplyAsync(message).ConfigureAwait(false);
-            await MusicService.StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
-        }
     }
 
     private async Task<(string? Query, string? Title)> ResolveQueryFromMessageOrReplyAsync()

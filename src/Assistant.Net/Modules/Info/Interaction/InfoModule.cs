@@ -111,33 +111,16 @@ public class InfoModule(
         await DeferAsync().ConfigureAwait(false);
         var targetUser = user ?? Context.User;
 
-        FileAttachment? fileAttachment = null;
-        try
-        {
-            var (components, attachment, errorMessage) =
-                await UserUtils.GenerateAvatarComponentsAsync(targetUser, httpClientFactory, logger)
-                    .ConfigureAwait(false);
-            fileAttachment = attachment;
+        await UserUtils.SendAvatarAsync(targetUser, httpClientFactory, logger,
+            (attachment, components) => FollowupWithFileAsync(attachment, components: components,
+                flags: MessageFlags.ComponentsV2),
+            error => FollowupAsync(error, ephemeral: true),
+            ReportUnexpectedErrorAsync).ConfigureAwait(false);
 
-            if (errorMessage != null || components == null || !fileAttachment.HasValue)
-            {
-                await FollowupAsync(errorMessage ?? "An unknown error occurred while fetching the avatar.",
-                    ephemeral: true).ConfigureAwait(false);
-                return;
-            }
-
-            await FollowupWithFileAsync(fileAttachment.Value, components: components,
-                flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
-        }
-        catch (Exception ex)
+        Task ReportUnexpectedErrorAsync(Exception ex)
         {
             logger.LogError(ex, "Error executing avatar slash command for {User}", targetUser.Username);
-            await FollowupAsync("An unexpected error occurred while fetching the avatar.", ephemeral: true)
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            fileAttachment?.Dispose();
+            return FollowupAsync("An unexpected error occurred while fetching the avatar.", ephemeral: true);
         }
     }
 
@@ -226,13 +209,7 @@ public class InfoModule(
     {
         await DeferAsync().ConfigureAwait(false);
 
-        var targetUser = user ?? Context.User;
-
-        var showSensitiveInfo = false;
-        if (Context.User is SocketGuildUser requestingGuildUser)
-            showSensitiveInfo = requestingGuildUser.GuildPermissions.Administrator;
-
-        var components = await UserUtils.GenerateUserInfoV2Async(targetUser, showSensitiveInfo, userService, client)
+        var components = await UserUtils.GenerateUserInfoForRequesterAsync(Context.User, user, userService, client)
             .ConfigureAwait(false);
 
         await FollowupAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);

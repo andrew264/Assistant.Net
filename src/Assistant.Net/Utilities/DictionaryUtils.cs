@@ -1,5 +1,6 @@
 using System.Text;
 using Assistant.Net.Models.UrbanDictionary;
+using Assistant.Net.Services.ExternalApis;
 using Discord;
 
 namespace Assistant.Net.Utilities;
@@ -7,6 +8,22 @@ namespace Assistant.Net.Utilities;
 public static class DictionaryUtils
 {
     public const string CustomIdPrefix = "ud_page";
+
+    internal static async Task<(MessageComponent? Components, string? ErrorMessage)> LookupDefinitionAsync(
+        UrbanDictionaryService urbanService, string? word, ulong requesterId)
+    {
+        var results = await urbanService.GetDefinitionsAsync(word).ConfigureAwait(false);
+
+        if (results is null)
+            return (null, "Sorry, I couldn't fetch the definition due to an API error.");
+
+        if (results.Count == 0)
+            return (null, string.IsNullOrEmpty(word)
+                ? "Sorry, I couldn't find any random definitions right now."
+                : $"No definition found for **{word.Trim()}**.");
+
+        return (BuildDefinitionResponse(results, 0, requesterId, word ?? "_RANDOM_"), null);
+    }
 
     public static MessageComponent BuildDefinitionResponse(List<UrbanDictionaryEntry> results, int pageIndex,
         ulong requesterId, string searchTerm)

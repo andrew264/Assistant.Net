@@ -2,7 +2,6 @@ using Assistant.Net.Services.Music;
 using Assistant.Net.Services.Music.Logic;
 using Discord;
 using Discord.Interactions;
-using Lavalink4NET.Players;
 using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Interaction;
@@ -12,60 +11,30 @@ public class CommandsInteractionModule(MusicService musicService, ILogger<Comman
     : MusicInteractionModuleBase(musicService, logger)
 {
     [SlashCommand("skip", "Skip songs that are in queue")]
-    public async Task SkipAsync([Summary(description: "The index of the song in the queue to skip.")] int index = 0)
-    {
-        var (player, isError) = await GetVerifiedPlayerAsync().ConfigureAwait(false);
-        if (isError || player is null) return;
-
-        await DeferAsync().ConfigureAwait(false);
-        var (success, _, message) =
-            await MusicService.SkipTrackAsync(player, Context.User, index).ConfigureAwait(false);
-        await RespondOrFollowupAsync(message, !success).ConfigureAwait(false);
-    }
+    public Task SkipAsync([Summary(description: "The index of the song in the queue to skip.")] int index = 0) =>
+        RunPlayerCommandAsync(async player =>
+        {
+            var (success, _, message) = await MusicService.SkipTrackAsync(player, Context.User, index)
+                .ConfigureAwait(false);
+            return (success, message);
+        });
 
     [SlashCommand("loop", "Loops the current song or the entire queue.")]
-    public async Task LoopAsync()
-    {
-        var (player, isError) = await GetVerifiedPlayerAsync().ConfigureAwait(false);
-        if (isError || player is null) return;
-
-        await DeferAsync().ConfigureAwait(false);
-        var message = MusicService.ToggleLoopMode(player, Context.User);
-        await RespondOrFollowupAsync(message).ConfigureAwait(false);
-    }
+    public Task LoopAsync() =>
+        RunPlayerCommandAsync(player => Task.FromResult((true, MusicService.ToggleLoopMode(player, Context.User))));
 
     [SlashCommand("volume", "Sets the player volume (0 - 200%)")]
-    public async Task VolumeAsync([Summary(description: "Volume to set [0 - 200] %")] int? volume = null)
-    {
-        var (player, isError) = await GetVerifiedPlayerAsync(customErrorMessageProvider: status =>
-            status == PlayerRetrieveStatus.BotNotConnected
-                ? "I am not connected to a voice channel."
-                : MusicModuleHelpers.GetPlayerRetrieveErrorMessage(status)
-        ).ConfigureAwait(false);
-        if (isError || player is null) return;
-
-        await DeferAsync().ConfigureAwait(false);
-        if (volume is null)
-        {
-            await RespondOrFollowupAsync($"Current Volume: {(int)MusicService.GetCurrentVolumePercent(player)}%")
-                .ConfigureAwait(false);
-            return;
-        }
-
-        var (success, message) =
-            await MusicService.SetVolumeAsync(player, Context.User, volume.Value).ConfigureAwait(false);
-        await RespondOrFollowupAsync(message, !success).ConfigureAwait(false);
-    }
+    public Task VolumeAsync([Summary(description: "Volume to set [0 - 200] %")] int? volume = null) =>
+        RunPlayerCommandAsync(player => MusicService.GetOrSetVolumeAsync(player, Context.User, volume),
+            MusicModuleHelpers.GetVolumePlayerError);
 
     [SlashCommand("stop", "Stops the music and disconnects the bot from the voice channel")]
     public async Task StopAsync()
     {
-        var (player, isError) = await GetVerifiedPlayerAsync(customErrorMessageProvider: status =>
-            status == PlayerRetrieveStatus.BotNotConnected
-                ? "I am not playing anything right now."
-                : MusicModuleHelpers.GetPlayerRetrieveErrorMessage(status)
-        ).ConfigureAwait(false);
-        if (isError || player is null) return;
+        var (player, _) =
+            await GetVerifiedPlayerAsync(customErrorMessageProvider: MusicModuleHelpers.GetStopPlayerError)
+                .ConfigureAwait(false);
+        if (player is null) return;
 
         await DeferAsync().ConfigureAwait(false);
         await MusicService.StopPlaybackAsync(player, Context.User).ConfigureAwait(false);
@@ -73,24 +42,10 @@ public class CommandsInteractionModule(MusicService musicService, ILogger<Comman
     }
 
     [SlashCommand("skipto", "Skips to a specific song in the queue")]
-    public async Task SkipToAsync([Summary(description: "Index of the song to skip to")] int index = 0)
-    {
-        var (player, isError) = await GetVerifiedPlayerAsync().ConfigureAwait(false);
-        if (isError || player is null) return;
-
-        await DeferAsync().ConfigureAwait(false);
-        var (success, message) = await MusicService.SkipToTrackAsync(player, Context.User, index).ConfigureAwait(false);
-        await RespondOrFollowupAsync(message, !success).ConfigureAwait(false);
-    }
+    public Task SkipToAsync([Summary(description: "Index of the song to skip to")] int index = 0) =>
+        RunPlayerCommandAsync(player => MusicService.SkipToTrackAsync(player, Context.User, index));
 
     [SlashCommand("seek", "Seeks to a specific time in the current song.")]
-    public async Task Seek([Summary(description: "Time to seek to in MM:SS format")] string time = "0")
-    {
-        var (player, isError) = await GetVerifiedPlayerAsync().ConfigureAwait(false);
-        if (isError || player is null) return;
-
-        await DeferAsync().ConfigureAwait(false);
-        var (success, message) = await MusicService.SeekAsync(player, Context.User, time).ConfigureAwait(false);
-        await RespondOrFollowupAsync(message, !success).ConfigureAwait(false);
-    }
+    public Task Seek([Summary(description: "Time to seek to in MM:SS format")] string time = "0") =>
+        RunPlayerCommandAsync(player => MusicService.SeekAsync(player, Context.User, time));
 }

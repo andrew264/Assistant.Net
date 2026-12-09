@@ -154,6 +154,24 @@ public class MusicService(
     }
 
 
+    internal async Task<(CustomPlayer? Player, string? ErrorMessage)> GetPlayerForCommandAsync(
+        IGuild guild, IUser user, IMessageChannel channel, PlayerChannelBehavior channelBehavior,
+        MemberVoiceStateBehavior memberBehavior, Func<PlayerRetrieveStatus, string>? customErrorMessageProvider,
+        bool requireCurrentTrack)
+    {
+        var (player, status) = await GetPlayerForContextAsync(guild, user, channel, channelBehavior, memberBehavior)
+            .ConfigureAwait(false);
+
+        if (player is null)
+            return (null,
+                customErrorMessageProvider?.Invoke(status) ?? MusicModuleHelpers.GetPlayerRetrieveErrorMessage(status));
+
+        if (requireCurrentTrack && player.CurrentTrack is null)
+            return (null, "No music is currently playing to apply filters to.");
+
+        return (player, null);
+    }
+
     public async Task StartPlaybackIfNeededAsync(CustomPlayer player)
     {
         if (player.State is PlayerState.NotPlaying or PlayerState.Destroyed)
@@ -174,6 +192,45 @@ public class MusicService(
                 if (player.Queue.IsEmpty && player.State == PlayerState.NotPlaying && QueueEmptied != null)
                     await QueueEmptied.Invoke(player.GuildId, player).ConfigureAwait(false);
             }
+        }
+    }
+
+    internal async Task HandlePlayRequestAsync(
+        CustomPlayer player, IUser requester, string? query, string? preferredTitle, string selectionPrompt,
+        Func<string, bool, Task> replyAsync, Func<MessageComponent, Task> showSearchResultsAsync)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            var (success, message) = await PauseOrResumeAsync(player, requester).ConfigureAwait(false);
+            await replyAsync(message, !success).ConfigureAwait(false);
+            return;
+        }
+
+        var loadResult = await LoadAndQueueTrackAsync(player, query, requester, preferredTitle).ConfigureAwait(false);
+        await (loadResult switch
+        {
+            TrackLoaded(var track, _) => ConfirmAndStartAsync(
+                $"Added to queue: {track.Title.AsMarkdownLink(track.Uri?.ToString())}"),
+            PlaylistLoaded(var tracks, var playlist, var originalQuery) => ConfirmAndStartAsync(
+                $"Added {tracks.Count} tracks from playlist '{playlist.Name.AsMarkdownLink(originalQuery)}' to queue."),
+            SearchResultsLoaded(var tracks, var originalQuery) => ShowSearchResultsAsync(tracks, originalQuery),
+            NoMatchesResult(var originalQuery) => replyAsync($"❌ No results found for: `{originalQuery}`", true),
+            LoadFailedResult(var error, _) => replyAsync($"❌ Failed to load track(s): {error}", true)
+        }).ConfigureAwait(false);
+
+        async Task ConfirmAndStartAsync(string message)
+        {
+            await replyAsync(message, false).ConfigureAwait(false);
+            await StartPlaybackIfNeededAsync(player).ConfigureAwait(false);
+        }
+
+        Task ShowSearchResultsAsync(IReadOnlyList<LavalinkTrack> tracks, string originalQuery)
+        {
+            var components = MusicUiFactory.BuildSearchResults(tracks, originalQuery, requester.Id, selectionPrompt,
+                CreateSearchSelectionId);
+            return components is null
+                ? replyAsync("No search results found.", true)
+                : showSearchResultsAsync(components);
         }
     }
 
@@ -383,6 +440,12 @@ public class MusicService(
             volumePercentage, requester.Username);
         return (true, $"Volume set to `{volumePercentage}%`");
     }
+
+    internal Task<(bool Success, string Message)> GetOrSetVolumeAsync(CustomPlayer player, IUser requester,
+        int? volume) =>
+        volume is int percent
+            ? SetVolumeAsync(player, requester, percent)
+            : Task.FromResult((true, $"Current Volume: {(int)GetCurrentVolumePercent(player)}%"));
 
     public static float GetCurrentVolumePercent(CustomPlayer player) => player.Volume * 100f;
 

@@ -6,6 +6,7 @@ using Assistant.Net.Services.Music.Logic;
 using Discord;
 using Lavalink4NET.Players;
 using Lavalink4NET.Players.Queued;
+using Lavalink4NET.Tracks;
 
 namespace Assistant.Net.Utilities.Ui;
 
@@ -15,6 +16,41 @@ public static class MusicUiFactory
     private const string LyricsPageButtonPrefix = "lyrics_page";
     private const int QueueItemsPerPage = 10;
     private const int WrappedItemsPerPage = 5;
+
+    internal static MessageComponent? BuildSearchResults(
+        IReadOnlyList<LavalinkTrack> tracks, string originalQuery, ulong requesterId, string selectionPrompt,
+        Func<ulong, Uri, string> createSelectionId)
+    {
+        var topTracks = tracks.Take(5).ToList();
+        if (topTracks.Count == 0) return null;
+
+        var container = new ContainerBuilder()
+            .WithTextDisplay(new TextDisplayBuilder($"**🔎 Search Results for:** `{originalQuery.Truncate(100)}`"))
+            .WithTextDisplay(new TextDisplayBuilder(selectionPrompt))
+            .WithSeparator();
+
+        foreach (var track in topTracks)
+        {
+            var trackInfo = $"**{track.Title.Truncate(80)}**\nby {track.Author.Truncate(80)}\n" +
+                            $"Duration: {track.Duration:mm\\:ss} | Source: {track.SourceName ?? "Unknown"}";
+            if (track.Uri is null)
+            {
+                container.WithTextDisplay(
+                    new TextDisplayBuilder($"{trackInfo}\n*Cannot be selected via button (Missing URI)*"));
+                continue;
+            }
+
+            var customId = createSelectionId(requesterId, track.Uri);
+            container.WithSection(new SectionBuilder()
+                .AddComponent(new TextDisplayBuilder(trackInfo))
+                .WithAccessory(new ButtonBuilder("Select", customId, ButtonStyle.Secondary)));
+        }
+
+        container.WithActionRow(new ActionRowBuilder()
+            .WithButton("Cancel", $"play_search_cancel:{requesterId}", ButtonStyle.Danger));
+
+        return new ComponentBuilderV2().WithContainer(container).Build();
+    }
 
     internal static int GetQueuePageCount(int queueCount) =>
         Math.Max(1, (int)Math.Ceiling((double)queueCount / QueueItemsPerPage));

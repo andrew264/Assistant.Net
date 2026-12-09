@@ -17,15 +17,15 @@ public abstract class MusicInteractionModuleBase(MusicService musicService, ILog
     protected async Task<(CustomPlayer? Player, bool IsError)> GetVerifiedPlayerAsync(
         PlayerChannelBehavior channelBehavior = PlayerChannelBehavior.None,
         MemberVoiceStateBehavior memberBehavior = MemberVoiceStateBehavior.Ignore,
-        Func<PlayerRetrieveStatus, string>? customErrorMessageProvider = null)
+        Func<PlayerRetrieveStatus, string>? customErrorMessageProvider = null,
+        bool requireCurrentTrack = false)
     {
-        var (player, retrieveStatus) = await MusicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel, channelBehavior, memberBehavior).ConfigureAwait(false);
+        var (player, errorMessage) = await MusicService.GetPlayerForCommandAsync(Context.Guild, Context.User,
+            Context.Channel,
+            channelBehavior, memberBehavior, customErrorMessageProvider, requireCurrentTrack).ConfigureAwait(false);
 
         if (player is not null) return (player, false);
-        var errorMessage = customErrorMessageProvider?.Invoke(retrieveStatus)
-                           ?? MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-        await RespondOrFollowupErrorAsync(errorMessage).ConfigureAwait(false);
+        await RespondOrFollowupAsync(errorMessage, isError: true).ConfigureAwait(false);
         return (null, true);
     }
 
@@ -46,8 +46,16 @@ public abstract class MusicInteractionModuleBase(MusicService musicService, ILog
                 allowedMentions: finalAllowedMentions, flags: flags).ConfigureAwait(false);
     }
 
-    private async Task RespondOrFollowupErrorAsync(string errorMessage)
+    protected async Task RunPlayerCommandAsync(Func<CustomPlayer, Task<(bool Success, string Message)>> executeAsync,
+        Func<PlayerRetrieveStatus, string>? customErrorMessageProvider = null)
     {
-        await RespondOrFollowupAsync(errorMessage, isError: true).ConfigureAwait(false);
+        var (player, _) = await GetVerifiedPlayerAsync(customErrorMessageProvider: customErrorMessageProvider)
+            .ConfigureAwait(false);
+
+        if (player is null) return;
+
+        await DeferAsync().ConfigureAwait(false);
+        var (success, message) = await executeAsync(player).ConfigureAwait(false);
+        await RespondOrFollowupAsync(message, !success).ConfigureAwait(false);
     }
 }

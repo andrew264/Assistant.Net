@@ -14,17 +14,8 @@ namespace Assistant.Net.Modules.Music.Interaction;
 public class FiltersInteractionModule(MusicService musicService, ILogger<FiltersInteractionModule> logger)
     : MusicInteractionModuleBase(musicService, logger)
 {
-    private async Task<(CustomPlayer? Player, bool IsError)> GetPlayerForFilterCommandAsync()
-    {
-        var (player, isError) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
-            .ConfigureAwait(false);
-        if (isError || player is null) return (null, true);
-
-        if (player.CurrentTrack is not null) return (player, false);
-        await RespondOrFollowupAsync("No music is currently playing to apply filters to.", isError: true)
-            .ConfigureAwait(false);
-        return (null, true);
-    }
+    private Task<(CustomPlayer? Player, bool IsError)> GetPlayerForFilterCommandAsync() =>
+        GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame, requireCurrentTrack: true);
 
     [SlashCommand("filter", "Open music filter control panel.")]
     public async Task FilterMenuAsync()

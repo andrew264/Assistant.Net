@@ -16,51 +16,21 @@ public class GameModule(
     [Summary("Play Rock Paper Scissors with another user or the bot.")]
     public async Task RpsPrefixCommand([Remainder] IUser? opponent = null)
     {
-        var player1 = Context.User;
-        var player2 = opponent;
+        var player = Context.User;
+        var (gameOpponent, valid) = await GetOpponentAsync(opponent).ConfigureAwait(false);
+        if (!valid) return;
 
-        if (Context.Guild != null && player2 is { IsBot: false })
-        {
-            var guildUser = Context.Guild.GetUser(player2.Id);
-            if (guildUser == null)
-            {
-                await ReplyAsync($"Could not find the specified opponent {player2.Mention} in this server.")
-                    .ConfigureAwait(false);
-                return;
-            }
+        var response = await ReplyAsync("Starting Rock Paper Scissors...").ConfigureAwait(false);
+        var result = gameSessionService.StartRpsGame(player, gameOpponent, Context.Channel.Id, response.Id);
 
-            player2 = guildUser;
-        }
+        await GameCommandWorkflow.PublishStartAsync(response, result, "Failed to start RPS game.",
+            ReportStartErrorAsync, ReportPublishFailureAsync).ConfigureAwait(false);
 
-        var responseMessage = await ReplyAsync("Starting Rock Paper Scissors...").ConfigureAwait(false);
-        var messageId = responseMessage.Id;
-
-        GameOpponent gameOpponent = player2 is null ? new BotOpponent() : player2;
-        var creationResult =
-            gameSessionService.StartRpsGame(player1, gameOpponent, Context.Channel.Id, messageId);
-
-        if (creationResult is not GameCreationSucceeded(var component, _))
-        {
-            var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ?? "Failed to start RPS game.";
-            await responseMessage.ModifyAsync(props => props.Content = errorMessage).ConfigureAwait(false);
-            return;
-        }
-
-        try
-        {
-            await responseMessage.ModifyAsync(props =>
-            {
-                props.Content = "";
-                props.Components = component;
-                props.Flags = MessageFlags.ComponentsV2;
-            }).ConfigureAwait(false);
-        }
-        catch (Exception ex)
+        Task ReportPublishFailureAsync(Exception ex)
         {
             logger.LogError(ex, "[Prefix RPS] Failed to modify initial message {MessageId} to add components.",
-                messageId);
-            await responseMessage.ModifyAsync(props => props.Content = "Failed to set up game buttons.")
-                .ConfigureAwait(false);
+                response.Id);
+            return ReportStartErrorAsync(response, "Failed to set up game buttons.");
         }
     }
 
@@ -69,43 +39,16 @@ public class GameModule(
     [Summary("Play Tic Tac Toe with another user or the bot.")]
     public async Task TicTacToePrefixCommand([Remainder] IUser? opponent = null)
     {
-        var player1User = Context.User;
-        var player2User = opponent;
+        var player = Context.User;
+        var (gameOpponent, valid) = await GetOpponentAsync(opponent).ConfigureAwait(false);
+        if (!valid) return;
 
-        if (Context.Guild != null && player2User is { IsBot: false })
-        {
-            var guildUser = Context.Guild.GetUser(player2User.Id);
-            if (guildUser == null)
-            {
-                await ReplyAsync($"Could not find the specified opponent {player2User.Mention} in this server.")
-                    .ConfigureAwait(false);
-                return;
-            }
+        var response = await ReplyAsync("Starting Tic Tac Toe...").ConfigureAwait(false);
+        var result = await gameSessionService
+            .StartTicTacToeGameAsync(player, gameOpponent, Context.Channel.Id, response.Id).ConfigureAwait(false);
 
-            player2User = guildUser;
-        }
-
-        var responseMessage = await ReplyAsync("Starting Tic Tac Toe...").ConfigureAwait(false);
-
-        GameOpponent gameOpponent = player2User is null ? new BotOpponent() : player2User;
-        var creationResult = await gameSessionService
-            .StartTicTacToeGameAsync(player1User, gameOpponent, Context.Channel.Id, responseMessage.Id)
-            .ConfigureAwait(false);
-
-        if (creationResult is not GameCreationSucceeded(var component, _))
-        {
-            var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ??
-                               "Failed to start Tic Tac Toe game.";
-            await responseMessage.ModifyAsync(props => props.Content = errorMessage).ConfigureAwait(false);
-            return;
-        }
-
-        await responseMessage.ModifyAsync(props =>
-        {
-            props.Content = "";
-            props.Components = component;
-            props.Flags = MessageFlags.ComponentsV2;
-        }).ConfigureAwait(false);
+        await GameCommandWorkflow.PublishStartAsync(response, result, "Failed to start Tic Tac Toe game.",
+            ReportStartErrorAsync).ConfigureAwait(false);
     }
 
     [Command("handcricket", RunMode = RunMode.Async)]
@@ -114,46 +57,30 @@ public class GameModule(
     [RequireContext(ContextType.Guild)]
     public async Task HandCricketPrefixCommand(IGuildUser player1Param, IGuildUser? player2Param = null)
     {
-        IGuildUser actualPlayer1;
-        IGuildUser actualPlayer2;
-
-        if (player2Param == null)
+        var player2 = GameCommandWorkflow.ResolveHandCricketOpponent(Context.User, player1Param, player2Param);
+        if (player2 is null)
         {
-            if (player1Param.Id == Context.User.Id)
-            {
-                await ReplyAsync("You need to specify an opponent!").ConfigureAwait(false);
-                return;
-            }
-
-            actualPlayer1 = player1Param;
-            actualPlayer2 = Context.User as IGuildUser ??
-                            throw new InvalidOperationException("Cannot get command user for HandCricket.");
-        }
-        else
-        {
-            actualPlayer1 = player1Param;
-            actualPlayer2 = player2Param;
-        }
-
-        var responseMessage = await ReplyAsync("Starting Hand Cricket...").ConfigureAwait(false);
-
-        var creationResult =
-            gameSessionService.StartHandCricketGame(actualPlayer1, actualPlayer2, Context.Channel.Id,
-                responseMessage.Id);
-
-        if (creationResult is not GameCreationSucceeded(var component, _))
-        {
-            var errorMessage = (creationResult as GameCreationError)?.ErrorMessage ??
-                               "Failed to start Hand Cricket game.";
-            await responseMessage.ModifyAsync(props => props.Content = errorMessage).ConfigureAwait(false);
+            await ReplyAsync("You need to specify an opponent!")
+                .ConfigureAwait(false);
             return;
         }
 
-        await responseMessage.ModifyAsync(props =>
-        {
-            props.Content = "";
-            props.Components = component;
-            props.Flags = MessageFlags.ComponentsV2;
-        }).ConfigureAwait(false);
+        var response = await ReplyAsync("Starting Hand Cricket...").ConfigureAwait(false);
+        var result = gameSessionService.StartHandCricketGame(player1Param, player2, Context.Channel.Id, response.Id);
+
+        await GameCommandWorkflow.PublishStartAsync(response, result, "Failed to start Hand Cricket game.",
+            ReportStartErrorAsync).ConfigureAwait(false);
     }
+
+    private async Task<(GameOpponent Opponent, bool IsValid)> GetOpponentAsync(IUser? opponent)
+    {
+        var (resolvedOpponent, error) = GameCommandWorkflow.ResolveOpponent(Context.Guild, opponent);
+        if (error is null) return (resolvedOpponent, true);
+
+        await ReplyAsync(error).ConfigureAwait(false);
+        return (default, false);
+    }
+
+    private static Task ReportStartErrorAsync(IUserMessage message, string error) =>
+        message.ModifyAsync(props => props.Content = error);
 }

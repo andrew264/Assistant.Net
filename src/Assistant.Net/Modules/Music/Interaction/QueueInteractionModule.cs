@@ -4,7 +4,6 @@ using Assistant.Net.Utilities.Ui;
 using Discord;
 using Discord.Interactions;
 using Lavalink4NET.Clients;
-using Lavalink4NET.Players;
 using Microsoft.Extensions.Logging;
 
 namespace Assistant.Net.Modules.Music.Interaction;
@@ -14,7 +13,7 @@ namespace Assistant.Net.Modules.Music.Interaction;
 public class QueueInteractionModule(
     MusicService musicService,
     ILogger<QueueInteractionModule> logger)
-    : InteractionModuleBase<SocketInteractionContext>
+    : MusicInteractionModuleBase(musicService, logger)
 {
     private async Task ModifyOrFollowupWithQueueAsync(CustomPlayer player, int currentPage, ulong interactionMessageId,
         bool ephemeral = false)
@@ -40,7 +39,7 @@ public class QueueInteractionModule(
                 await FollowupAsync(components: components, ephemeral: ephemeral, flags: MessageFlags.ComponentsV2)
                     .ConfigureAwait(false);
             else
-                logger.LogWarning(
+                Logger.LogWarning(
                     "Failed to modify original ephemeral response for queue. User: {UserId}, InteractionMsgId: {MsgId}",
                     Context.User.Id, interactionMessageId);
         }
@@ -50,17 +49,8 @@ public class QueueInteractionModule(
     [SlashCommand("view", "View the current song queue.")]
     public async Task ViewQueueAsync()
     {
-        var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel,
-            PlayerChannelBehavior.None,
-            MemberVoiceStateBehavior.Ignore).ConfigureAwait(false);
-
-        if (player is null)
-        {
-            var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var (player, _) = await GetVerifiedPlayerAsync().ConfigureAwait(false);
+        if (player is null) return;
 
         await RespondAsync("Fetching queue...").ConfigureAwait(false);
         var initialResponse = await GetOriginalResponseAsync().ConfigureAwait(false);
@@ -79,17 +69,8 @@ public class QueueInteractionModule(
 
         await DeferAsync().ConfigureAwait(false);
 
-        var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel,
-            PlayerChannelBehavior.None,
-            MemberVoiceStateBehavior.Ignore).ConfigureAwait(false);
-
-        if (player is null)
-        {
-            var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            await FollowupAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var (player, _) = await GetVerifiedPlayerAsync().ConfigureAwait(false);
+        if (player is null) return;
 
         var totalPages = MusicUiFactory.GetQueuePageCount(player.Queue.Count);
         var newPage = currentPage;
@@ -116,60 +97,36 @@ public class QueueInteractionModule(
     [SlashCommand("remove", "Remove a song from the queue by its 1-based index.")]
     public async Task RemoveAsync([Summary("index", "The index of the song to remove from the queue.")] int index)
     {
-        var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel,
-            PlayerChannelBehavior.None,
-            MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
-
-        if (player is null)
-        {
-            var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var (player, _) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
+            .ConfigureAwait(false);
+        if (player is null) return;
 
         await DeferAsync().ConfigureAwait(false);
-        var (success, _, message) = await musicService.RemoveFromQueueAsync(player, index).ConfigureAwait(false);
+        var (success, _, message) = await MusicService.RemoveFromQueueAsync(player, index).ConfigureAwait(false);
         await FollowupAsync(message, ephemeral: !success).ConfigureAwait(false);
     }
 
     [SlashCommand("clear", "Clear the entire song queue.")]
     public async Task ClearAsync()
     {
-        var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel,
-            PlayerChannelBehavior.None,
-            MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
-
-        if (player is null)
-        {
-            var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var (player, _) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
+            .ConfigureAwait(false);
+        if (player is null) return;
 
         await DeferAsync().ConfigureAwait(false);
-        var (success, message) = await musicService.ClearQueueAsync(player).ConfigureAwait(false);
+        var (success, message) = await MusicService.ClearQueueAsync(player).ConfigureAwait(false);
         await FollowupAsync(message, ephemeral: !success).ConfigureAwait(false);
     }
 
     [SlashCommand("shuffle", "Shuffle the songs in the queue.")]
     public async Task ShuffleAsync()
     {
-        var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel,
-            PlayerChannelBehavior.None,
-            MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
-
-        if (player is null)
-        {
-            var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var (player, _) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
+            .ConfigureAwait(false);
+        if (player is null) return;
 
         await DeferAsync().ConfigureAwait(false);
-        var (success, message) = await musicService.ShuffleQueueAsync(player).ConfigureAwait(false);
+        var (success, message) = await MusicService.ShuffleQueueAsync(player).ConfigureAwait(false);
         await FollowupAsync(message, ephemeral: !success).ConfigureAwait(false);
 
         if (success)
@@ -186,41 +143,25 @@ public class QueueInteractionModule(
         [Summary("to_index", "The new 1-based index for the song.")]
         int toIndex)
     {
-        var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel,
-            PlayerChannelBehavior.None,
-            MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
-
-        if (player is null)
-        {
-            var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var (player, _) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
+            .ConfigureAwait(false);
+        if (player is null) return;
 
         await DeferAsync().ConfigureAwait(false);
         var (success, _, message) =
-            await musicService.MoveInQueueAsync(player, fromIndex, toIndex).ConfigureAwait(false);
+            await MusicService.MoveInQueueAsync(player, fromIndex, toIndex).ConfigureAwait(false);
         await FollowupAsync(message, ephemeral: !success).ConfigureAwait(false);
     }
 
     [SlashCommand("loop", "Toggle looping for the entire queue.")]
     public async Task LoopQueueAsync()
     {
-        var (player, retrieveStatus) = await musicService.GetPlayerForContextAsync(
-            Context.Guild, Context.User, Context.Channel,
-            PlayerChannelBehavior.None,
-            MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
-
-        if (player is null)
-        {
-            var errorMessage = MusicModuleHelpers.GetPlayerRetrieveErrorMessage(retrieveStatus);
-            await RespondAsync(errorMessage, ephemeral: true).ConfigureAwait(false);
-            return;
-        }
+        var (player, _) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
+            .ConfigureAwait(false);
+        if (player is null) return;
 
         await DeferAsync().ConfigureAwait(false);
-        var (_, message) = musicService.ToggleQueueLoop(player);
+        var (_, message) = MusicService.ToggleQueueLoop(player);
         await FollowupAsync(message).ConfigureAwait(false);
     }
 }
