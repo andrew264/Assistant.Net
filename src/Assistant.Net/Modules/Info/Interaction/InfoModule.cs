@@ -137,13 +137,14 @@ public class InfoModule(
     [UserCommand("View Avatar")]
     public async Task ViewAvatarUserCommand(IUser user)
     {
-        var targetSocketUser = user as SocketUser ?? client.GetUser(user.Id);
+        var avatarUrl = user.EffectiveAvatarUrl;
+        var accentColor = user is IGuildUser { Guild: not null } member ? member.TopRoleColor : null;
         var container = new ContainerBuilder()
-            .WithAccentColor((targetSocketUser as IGuildUser)?.TopRoleColor)
-            .WithTextDisplay(new TextDisplayBuilder($"## {targetSocketUser.BestDisplayName}'s Avatar"))
-            .WithMediaGallery([targetSocketUser.EffectiveAvatarUrl])
+            .WithAccentColor(accentColor)
+            .WithTextDisplay(new TextDisplayBuilder($"## {user.BestDisplayName}'s Avatar"))
+            .WithMediaGallery([avatarUrl])
             .WithActionRow(row =>
-                row.WithButton("Open Original", style: ButtonStyle.Link, url: targetSocketUser.EffectiveAvatarUrl));
+                row.WithButton("Open Original", style: ButtonStyle.Link, url: avatarUrl));
 
         var components = new ComponentBuilderV2().WithContainer(container).Build();
 

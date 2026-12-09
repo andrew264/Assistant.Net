@@ -158,8 +158,9 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
         [Summary("second-person", "Who is the second person?")]
         string? user2 = null)
     {
+        var secondPerson = user2 ?? Context.User.GlobalName ?? Context.User.Username;
         var name1 = user1.ToLowerInvariant().Replace(" ", "");
-        var name2 = (user2 ?? Context.User.GlobalName).ToLowerInvariant().Replace(" ", "");
+        var name2 = secondPerson.ToLowerInvariant().Replace(" ", "");
 
         if (name1 == name2)
         {
@@ -190,7 +191,7 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
         var result = Flames[count % Flames.Count];
 
         var container = new ContainerBuilder()
-            .WithTextDisplay(new TextDisplayBuilder($"# FLAMES: {user1} & {user2 ?? Context.User.GlobalName}"))
+            .WithTextDisplay(new TextDisplayBuilder($"# FLAMES: {user1} & {secondPerson}"))
             .WithSeparator()
             .WithTextDisplay(new TextDisplayBuilder($"Your relationship is... **{result}**"));
 

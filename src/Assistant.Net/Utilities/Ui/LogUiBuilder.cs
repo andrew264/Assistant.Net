@@ -92,7 +92,7 @@ public static class LogUiBuilder
         return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
-    public static MessageComponent BuildGuildEventComponent(SocketGuildUser user, string title, Color color)
+    public static MessageComponent BuildGuildEventComponent(IUser user, string title, Color color)
     {
         var container = new ContainerBuilder()
             .WithAccentColor(color)
@@ -103,10 +103,11 @@ public static class LogUiBuilder
             container.WithTextDisplay(
                 new TextDisplayBuilder($"**Account Created:** {user.CreatedAt.GetRelativeTime()}"));
 
+        var eventTime = (user as IGuildUser)?.JoinedAt ?? DateTimeOffset.UtcNow;
         container
             .WithSeparator()
             .WithTextDisplay(new TextDisplayBuilder(
-                $"User ID: {user.Id} | {TimestampTag.FromDateTimeOffset(user.JoinedAt ?? DateTimeOffset.UtcNow)}"));
+                $"User ID: {user.Id} | {TimestampTag.FromDateTimeOffset(eventTime)}"));
 
         return new ComponentBuilderV2().WithContainer(container).Build();
     }

@@ -160,7 +160,7 @@ public class UserLogger(
                 .ConfigureAwait(false);
             if (webhookClient == null) return;
 
-            var components = LogUiBuilder.BuildGuildEventComponent(guild.GetUser(user.Id), "Left", Color.DarkGrey);
+            var components = LogUiBuilder.BuildGuildEventComponent(user, "Left", Color.DarkGrey);
 
             try
             {
