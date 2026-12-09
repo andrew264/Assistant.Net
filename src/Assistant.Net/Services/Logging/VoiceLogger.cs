@@ -41,7 +41,10 @@ public class VoiceLogger(
         {
             if (user.IsBot || user is not SocketGuildUser member) return;
 
-            if (before.VoiceChannel?.Id == after.VoiceChannel?.Id &&
+            var beforeChannelId = before.VoiceChannelId;
+            var afterChannelId = after.VoiceChannelId;
+
+            if (beforeChannelId == afterChannelId &&
                 before.IsMuted == after.IsMuted && before.IsDeafened == after.IsDeafened &&
                 before.IsSelfMuted == after.IsSelfMuted && before.IsSelfDeafened == after.IsSelfDeafened &&
                 before.IsStreaming == after.IsStreaming && before.IsVideoing == after.IsVideoing &&
@@ -59,17 +62,25 @@ public class VoiceLogger(
 
             var actionDescription = new StringBuilder();
 
-            if (before.VoiceChannel?.Id != after.VoiceChannel?.Id)
+            if (beforeChannelId != afterChannelId)
             {
-                if (after.VoiceChannel != null && before.VoiceChannel == null)
+                if (beforeChannelId is null && afterChannelId is { } joinedId)
+                {
+                    var name = after.VoiceChannel is { } channel ? $" (`{channel.Name}`)" : string.Empty;
                     actionDescription.AppendLine(
-                        $"➡️ Joined voice channel {after.VoiceChannel.Mention} (`{after.VoiceChannel.Name}`).");
-                else if (before.VoiceChannel != null && after.VoiceChannel == null)
+                        $"➡️ Joined voice channel {MentionUtils.MentionChannel(joinedId)}{name}.");
+                }
+                else if (beforeChannelId is { } leftId && afterChannelId is null)
+                {
+                    var name = before.VoiceChannel is { } channel ? $" (`{channel.Name}`)" : string.Empty;
                     actionDescription.AppendLine(
-                        $"⬅️ Left voice channel {before.VoiceChannel.Mention} (`{before.VoiceChannel.Name}`).");
-                else if (before.VoiceChannel != null && after.VoiceChannel != null)
+                        $"⬅️ Left voice channel {MentionUtils.MentionChannel(leftId)}{name}.");
+                }
+                else if (beforeChannelId is { } fromId && afterChannelId is { } toId)
+                {
                     actionDescription.AppendLine(
-                        $"🔄 Switched from {before.VoiceChannel.Mention} to {after.VoiceChannel.Mention}.");
+                        $"🔄 Switched from {MentionUtils.MentionChannel(fromId)} to {MentionUtils.MentionChannel(toId)}.");
+                }
             }
 
             if (before.IsMuted != after.IsMuted)

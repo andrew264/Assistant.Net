@@ -144,7 +144,7 @@ public class MusicService(
         if (channel is ITextChannel textChannel)
             return await GetPlayerAsync(
                 guild.Id,
-                guildUser.VoiceChannel?.Id,
+                guildUser.VoiceChannelId,
                 textChannel,
                 channelBehavior,
                 memberBehavior).ConfigureAwait(false);

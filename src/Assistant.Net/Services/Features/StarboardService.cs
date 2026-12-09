@@ -470,19 +470,22 @@ public class StarboardService(
             });
         });
 
-        var imageUrls = new List<string>();
+        var images = new List<MediaGalleryItemProperties>();
         var otherAttachments = new List<IAttachment>();
 
         foreach (var embed in originalMessage.Embeds)
-            if (embed.Image.HasValue) imageUrls.Add(embed.Image.Value.Url);
-            else if (embed.Thumbnail.HasValue) imageUrls.Add(embed.Thumbnail.Value.Url);
+            if (embed.Image.HasValue)
+                images.Add(new MediaGalleryItemProperties(new UnfurledMediaItemProperties(embed.Image.Value.Url)));
+            else if (embed.Thumbnail.HasValue)
+                images.Add(new MediaGalleryItemProperties(new UnfurledMediaItemProperties(embed.Thumbnail.Value.Url)));
 
         foreach (var attachment in originalMessage.Attachments)
             if (attachment.ContentType?.StartsWith("image/") == true && attachment.Height.HasValue)
-                imageUrls.Add(attachment.Url);
+                images.Add(new MediaGalleryItemProperties(new UnfurledMediaItemProperties(attachment.Url),
+                    isSpoiler: attachment.IsSpoiler()));
             else otherAttachments.Add(attachment);
 
-        if (imageUrls.Count > 0) container.WithMediaGallery(imageUrls);
+        if (images.Count > 0) container.WithMediaGallery(new MediaGalleryBuilder(images));
         if (otherAttachments.Count > 0)
         {
             var attachmentsText = string.Join("\n",
