@@ -55,25 +55,8 @@ public class ReminderModule(ReminderService reminderService)
         var typeStr = isDm ? "dm" : "channel";
         var customId = $"remind:create:modal:{targetId}:{typeStr}";
 
-        var modal = new ModalBuilder()
-            .WithTitle($"Set Reminder: {contextLabel}")
-            .WithCustomId(customId)
-            .AddTextInput("Title (Optional)", "reminder_title", maxLength: 200, required: false,
-                placeholder: "e.g., Weekly Meeting")
-            .AddTextInput("Message", "message", TextInputStyle.Paragraph, maxLength: 1000, required: true,
-                placeholder: "What do you need to be reminded about?")
-            .AddTextInput("When?", "time", placeholder: "e.g., in 5 mins, tomorrow 9am", required: true)
-            .AddRadioGroup("Repeat", "repeat", new[]
-            {
-                new RadioGroupOptionProperties { Label = "None", Value = "none", IsDefault = true },
-                new RadioGroupOptionProperties { Label = "Hourly", Value = "hourly" },
-                new RadioGroupOptionProperties { Label = "Daily", Value = "daily" },
-                new RadioGroupOptionProperties { Label = "Weekly", Value = "weekly" },
-                new RadioGroupOptionProperties { Label = "Monthly", Value = "monthly" }
-            }, false)
-            .Build();
-
-        await RespondWithModalAsync(modal).ConfigureAwait(false);
+        var modal = new ReminderCreateModal { Title = $"Set Reminder: {contextLabel}" };
+        await RespondWithModalAsync(customId, modal).ConfigureAwait(false);
     }
 
     [ModalInteraction("remind:create:modal:*:*", true)]
@@ -463,11 +446,31 @@ public class ReminderModule(ReminderService reminderService)
 
 public class ReminderCreateModal : IModal
 {
-    [ModalTextInput("reminder_title")] public string? ReminderTitle { get; set; }
-    [ModalTextInput("message")] public string Message { get; set; } = string.Empty;
-    [ModalTextInput("time")] public string Time { get; set; } = string.Empty;
-    [ModalRadioGroup("repeat")] public string? Repeat { get; set; }
-    public string Title => "Set Reminder";
+    [InputLabel("Title (Optional)")]
+    [RequiredInput(false)]
+    [ModalTextInput("reminder_title", placeholder: "e.g., Weekly Meeting", maxLength: 200)]
+    public string? ReminderTitle { get; set; }
+
+    [InputLabel("Message")]
+    [ModalTextInput("message", TextInputStyle.Paragraph, "What do you need to be reminded about?",
+        maxLength: 1000)]
+    public string Message { get; set; } = string.Empty;
+
+    [InputLabel("When?")]
+    [ModalTextInput("time", placeholder: "e.g., in 5 mins, tomorrow 9am")]
+    public string Time { get; set; } = string.Empty;
+
+    [InputLabel("Repeat")]
+    [RequiredInput(false)]
+    [ModalRadioGroup("repeat")]
+    [ModalRadioGroupOption("None", "none", isDefault: true)]
+    [ModalRadioGroupOption("Hourly", "hourly")]
+    [ModalRadioGroupOption("Daily", "daily")]
+    [ModalRadioGroupOption("Weekly", "weekly")]
+    [ModalRadioGroupOption("Monthly", "monthly")]
+    public string? Repeat { get; set; }
+
+    public string Title { get; set; } = "Set Reminder";
 }
 
 public class ReminderEditModal : IModal

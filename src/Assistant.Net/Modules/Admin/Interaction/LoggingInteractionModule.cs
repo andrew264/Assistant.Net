@@ -11,6 +11,18 @@ namespace Assistant.Net.Modules.Admin.Interaction;
 public class LoggingInteractionModule(LoggingConfigService configService)
     : InteractionModuleBase<SocketInteractionContext>
 {
+    public enum LoggingDeleteDelay
+    {
+        [ChoiceDisplay("Permanent (No Auto-Delete)")]
+        Permanent = 0,
+        [ChoiceDisplay("1 Hour")] OneHour = 3_600_000,
+        [ChoiceDisplay("12 Hours")] TwelveHours = 43_200_000,
+
+        [ChoiceDisplay("24 Hours")] [EnumOption(IsDefault = true)]
+        OneDay = 86_400_000,
+        [ChoiceDisplay("1 Week")] OneWeek = 604_800_000
+    }
+
     [ComponentInteraction(LoggingUiBuilder.IdConfigOpen + ":*")]
     [RequireUserPermission(GuildPermission.Administrator)]
     public async Task HandleConfigOpenButton(string typeStr)
@@ -19,11 +31,7 @@ public class LoggingInteractionModule(LoggingConfigService configService)
 
         var config = await configService.GetLogConfigAsync(Context.Guild.Id, logType).ConfigureAwait(false);
 
-        var currentDelayStr = config.DeleteDelayMs.ToString();
-        string[] validDelays = ["0", "3600000", "43200000", "86400000", "604800000"];
-
-        if (!validDelays.Contains(currentDelayStr))
-            currentDelayStr = "86400000";
+        var currentDelay = (LoggingDeleteDelay)config.DeleteDelayMs;
 
         var currentChannel = config.ChannelId.HasValue
             ? Context.Guild.GetChannel(config.ChannelId.Value)
@@ -34,7 +42,7 @@ public class LoggingInteractionModule(LoggingConfigService configService)
             Title = $"{typeStr} Logging",
             Channel = currentChannel != null ? [currentChannel] : null,
             IsEnabled = config.IsEnabled,
-            Delay = currentDelayStr
+            Delay = Enum.IsDefined(currentDelay) ? currentDelay : LoggingDeleteDelay.OneDay
         };
 
         await RespondWithModalAsync($"log:modal:cfg:{typeStr}", modal).ConfigureAwait(false);
@@ -79,7 +87,7 @@ public class LoggingInteractionModule(LoggingConfigService configService)
             return;
         }
 
-        if (!int.TryParse(modal.Delay, out var newDelayMs))
+        if (!Enum.IsDefined(modal.Delay))
         {
             await FollowupAsync("❌ Invalid delay value.", ephemeral: true).ConfigureAwait(false);
             return;
@@ -89,7 +97,7 @@ public class LoggingInteractionModule(LoggingConfigService configService)
         {
             IsEnabled = modal.IsEnabled,
             ChannelId = newChannelId,
-            DeleteDelayMs = newDelayMs
+            DeleteDelayMs = (int)modal.Delay
         };
         await configService.UpdateLogConfigAsync(Context.Guild.Id, logType, updatedConfig).ConfigureAwait(false);
 
@@ -116,12 +124,7 @@ public class LoggingInteractionModule(LoggingConfigService configService)
 
         [RequiredInput]
         [ModalRadioGroup("delay")]
-        [ModalRadioGroupOption("Permanent (No Auto-Delete)", "0")]
-        [ModalRadioGroupOption("1 Hour", "3600000")]
-        [ModalRadioGroupOption("12 Hours", "43200000")]
-        [ModalRadioGroupOption("24 Hours", "86400000")]
-        [ModalRadioGroupOption("1 Week", "604800000")]
-        public string Delay { get; set; } = string.Empty;
+        public LoggingDeleteDelay Delay { get; set; }
 
         public string Title { get; set; } = "Logging Configuration";
     }
