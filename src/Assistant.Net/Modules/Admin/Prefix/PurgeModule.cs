@@ -16,6 +16,8 @@ public class PurgeModule(
     MessageCleanupQueue messageCleanup)
     : ModuleBase<SocketCommandContext>
 {
+    private const int MaxMessagesToFetch = 20_000;
+
     [Command("purgeuser", RunMode = RunMode.Async)]
     [Alias("yeet")]
     [Summary(
@@ -76,41 +78,10 @@ public class PurgeModule(
             "[PURGE] Initiated by {User}. Target UserID: {TargetUserId}, Keywords: {KeywordsCount}",
             Context.User, userId?.ToString() ?? "None", keywords.Count);
 
-        var allChannelMessages = new List<IMessage>();
-        ulong? lastMessageId = null;
-        const int fetchBatchSize = 100;
-        const int maxMessagesToFetch = 20000;
-
-        logger.LogInformation("[PURGE] Fetching messages from channel {ChannelName}...", textChannel.Name);
-        while (allChannelMessages.Count < maxMessagesToFetch)
-        {
-            IEnumerable<IMessage> batch;
-            if (lastMessageId == null)
-                batch = await textChannel.GetMessagesAsync().FlattenAsync().ConfigureAwait(false);
-            else
-                batch = await textChannel.GetMessagesAsync(lastMessageId.Value, Direction.Before)
-                    .FlattenAsync().ConfigureAwait(false);
-
-            var batchList = batch.ToList();
-            if (batchList.Count == 0) break;
-
-            allChannelMessages.AddRange(batchList);
-            lastMessageId = batchList.Last().Id;
-
-            if (allChannelMessages.Count % 1000 == 0)
-                logger.LogInformation("[PURGE] Fetched {Count} messages so far...", allChannelMessages.Count);
-
-            if (batchList.Count < fetchBatchSize) break; // Last batch was smaller than requested
-        }
-
-        logger.LogInformation("[PURGE] Fetched a total of {Count} messages. Filtering now...",
-            allChannelMessages.Count);
-
+        var matchingMessages = userId.HasValue && keywords.Count == 0
+            ? await SearchUserMessagesAsync(textChannel, userId.Value).ConfigureAwait(false)
+            : await ScanChannelMessagesAsync(textChannel, userId, keywords).ConfigureAwait(false);
         var fourteenDaysAgo = DateTimeOffset.UtcNow.AddDays(-14);
-
-        var matchingMessages = allChannelMessages
-            .Where(msg => MassPurgeChecker(msg, userId, keywords) && msg.Id != Context.Message.Id)
-            .ToList();
 
         if (matchingMessages.Count == 0)
         {
@@ -193,17 +164,111 @@ public class PurgeModule(
         }
     }
 
+    private async Task<List<IMessage>> SearchUserMessagesAsync(ITextChannel channel, ulong userId)
+    {
+        var matches = new List<IMessage>();
+        ulong? beforeMessageId = null;
+        var oldestCheckedId = ulong.MaxValue;
+        await using var history = ReadChannelHistoryAsync(channel).GetAsyncEnumerator();
+
+        while (true)
+        {
+            var pageCursor = beforeMessageId;
+            var results = await Context.Guild.SearchMessagesAsync(new SearchGuildMessages
+            {
+                ChannelIds = new[] { channel.Id },
+                AuthorIds = new[] { userId },
+                MaxMessageId = pageCursor ?? Optional<ulong>.Unspecified,
+                Limit = DiscordConfig.MaxGuildMessageSearchLimit,
+                SortAlgorithm = SortAlgorithm.Timestamp,
+                SortDirection = SortDirection.Descending,
+                IncludeNsfw = true
+            }).ConfigureAwait(false);
+
+            if (results.IndexNotYetAvailable)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, results.RetryAfter ?? 1))).ConfigureAwait(false);
+                continue;
+            }
+
+            if (results.Messages.Count == 0) break;
+
+            var oldestMessageId = results.Messages.Min(message => message.Id);
+            if (oldestMessageId >= pageCursor) break;
+
+            var candidates = results.Messages
+                .Where(message => message.Channel.Id == channel.Id && message.Author.Id == userId &&
+                                  message.Id != Context.Message.Id &&
+                                  (pageCursor is null || message.Id < pageCursor))
+                .DistinctBy(message => message.Id)
+                .OrderByDescending(message => message.Id);
+
+            foreach (var candidate in candidates)
+            {
+                // Search pages only contain matches, so use channel history to verify the channel-wide cutoff.
+                while (candidate.Id < oldestCheckedId)
+                {
+                    if (!await history.MoveNextAsync().ConfigureAwait(false)) return matches;
+                    oldestCheckedId = history.Current.Min(message => message.Id);
+                }
+
+                if (history.Current.Any(message => message.Id == candidate.Id))
+                    matches.Add(candidate);
+            }
+
+            beforeMessageId = oldestMessageId;
+        }
+
+        return matches;
+    }
+
+    private async Task<List<IMessage>> ScanChannelMessagesAsync(ITextChannel channel, ulong? userId,
+        List<string> keywords)
+    {
+        var matches = new List<IMessage>();
+        await foreach (var batch in ReadChannelHistoryAsync(channel).ConfigureAwait(false))
+            matches.AddRange(batch.Where(message =>
+                MassPurgeChecker(message, userId, keywords) && message.Id != Context.Message.Id));
+
+        return matches;
+    }
+
+    private async IAsyncEnumerable<List<IMessage>> ReadChannelHistoryAsync(ITextChannel channel)
+    {
+        const int batchSize = 100;
+        ulong? beforeMessageId = null;
+        var fetchedCount = 0;
+
+        logger.LogInformation("[PURGE] Fetching messages from channel {ChannelName}...", channel.Name);
+        while (fetchedCount < MaxMessagesToFetch)
+        {
+            var messages = beforeMessageId is { } cursor
+                ? channel.GetMessagesAsync(cursor, Direction.Before, batchSize)
+                : channel.GetMessagesAsync(batchSize);
+            var batch = (await messages.FlattenAsync().ConfigureAwait(false)).ToList();
+            if (batch.Count == 0) break;
+
+            fetchedCount += batch.Count;
+            beforeMessageId = batch[^1].Id;
+            if (fetchedCount % 1000 == 0)
+                logger.LogInformation("[PURGE] Fetched {Count} messages so far...", fetchedCount);
+
+            yield return batch;
+            if (batch.Count < batchSize) break;
+        }
+    }
+
     private static bool MassPurgeChecker(IMessage msg, ulong? userIdFilter, List<string> keywords)
     {
         if (userIdFilter.HasValue && msg.Author.Id == userIdFilter.Value) return true;
 
         if (keywords.Count <= 0) return false;
         var authorNameLower = msg.Author.Username.ToLowerInvariant();
-        if (keywords.Any(k => authorNameLower.Contains(k))) return true;
+        if (keywords.Any(authorNameLower.Contains)) return true;
 
         // Check message content
         var contentLower = msg.Content.ToLowerInvariant();
-        if (keywords.Any(k => contentLower.Contains(k))) return true;
+        if (keywords.Any(contentLower.Contains)) return true;
 
         // Check embeds
         foreach (var embed in msg.Embeds)
