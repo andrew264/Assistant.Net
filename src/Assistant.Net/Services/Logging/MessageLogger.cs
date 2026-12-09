@@ -50,16 +50,16 @@ public class MessageLogger(
             var before = await beforeCache.GetOrDownloadAsync().ConfigureAwait(false);
             if (before == null || before.Content == after.Content) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var author = after.Author;
             var components = LogUiBuilder.BuildMessageUpdatedComponent(before, after, guildChannel);
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: author is SocketGuildUser sgu ? sgu.DisplayName : author.Username,
                     avatarUrl: author.GetDisplayAvatarUrl() ?? author.GetDefaultAvatarUrl(),
@@ -68,8 +68,7 @@ public class MessageLogger(
                 logger.LogInformation("[MESSAGE EDIT] @{User} in #{Channel}", author.Username, guildChannel.Name);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {
@@ -98,16 +97,16 @@ public class MessageLogger(
             var message = await messageCache.GetOrDownloadAsync().ConfigureAwait(false);
             if (message == null || message.Author.IsBot) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var author = message.Author;
             var components = LogUiBuilder.BuildMessageDeletedComponent(message, guildChannel);
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: author is SocketGuildUser sgu ? sgu.DisplayName : author.Username,
                     avatarUrl: author.GetDisplayAvatarUrl() ?? author.GetDefaultAvatarUrl(),
@@ -116,8 +115,7 @@ public class MessageLogger(
                 logger.LogInformation("[MESSAGE DELETE] @{User} in #{Channel}", author.Username, guildChannel.Name);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {

@@ -6,7 +6,6 @@ using Assistant.Net.Services.Core;
 using Assistant.Net.Utilities;
 using Discord;
 using Discord.Net;
-using Discord.Webhook;
 using Discord.WebSocket;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -78,8 +77,8 @@ public class DmRelayService(
             logger.LogInformation("[EDITED DM] from {User} ({UserId}): {Content}", after.Author, after.Author.Id,
                 after.Content);
 
-            var webhookClient = await GetOrCreateUserRelayWebhookAsync(after.Author).ConfigureAwait(false);
-            if (webhookClient == null) return;
+            using var webhookLease = await GetOrCreateUserRelayWebhookAsync(after.Author).ConfigureAwait(false);
+            if (webhookLease == null) return;
 
             var before = await beforeCache.GetOrDownloadAsync().ConfigureAwait(false);
 
@@ -97,7 +96,7 @@ public class DmRelayService(
 
             try
             {
-                var relayMessageId = await webhookClient.SendFilesAsync(files, messageContent,
+                var relayMessageId = await webhookLease.Client.SendFilesAsync(files, messageContent,
                         username: after.Author.Username,
                         avatarUrl: after.Author.GetDisplayAvatarUrl() ?? after.Author.GetDefaultAvatarUrl())
                     .ConfigureAwait(false);
@@ -142,14 +141,14 @@ public class DmRelayService(
             logger.LogInformation("[DELETED DM] from {User} ({UserId}): {Content}", message.Author, message.Author.Id,
                 message.Content);
 
-            var webhookClient = await GetOrCreateUserRelayWebhookAsync(message.Author).ConfigureAwait(false);
-            if (webhookClient == null) return;
+            using var webhookLease = await GetOrCreateUserRelayWebhookAsync(message.Author).ConfigureAwait(false);
+            if (webhookLease == null) return;
 
             var messageContent = BuildDeletedMessageContent(message);
 
             try
             {
-                await webhookClient.SendMessageAsync(messageContent,
+                await webhookLease.Client.SendMessageAsync(messageContent,
                         username: message.Author.Username,
                         avatarUrl: message.Author.GetDisplayAvatarUrl() ?? message.Author.GetDefaultAvatarUrl())
                     .ConfigureAwait(false);
@@ -169,8 +168,8 @@ public class DmRelayService(
         logger.LogInformation("[NEW DM] from {User} ({UserId}): {Content}", message.Author, message.Author.Id,
             message.Content);
 
-        var webhookClient = await GetOrCreateUserRelayWebhookAsync(message.Author).ConfigureAwait(false);
-        if (webhookClient == null)
+        using var webhookLease = await GetOrCreateUserRelayWebhookAsync(message.Author).ConfigureAwait(false);
+        if (webhookLease == null)
         {
             await message.Channel.SendMessageAsync("Sorry, I encountered an error setting up the DM relay.")
                 .ConfigureAwait(false);
@@ -183,7 +182,7 @@ public class DmRelayService(
 
         try
         {
-            var relayMessageId = await webhookClient.SendFilesAsync(files, messageContent,
+            var relayMessageId = await webhookLease.Client.SendFilesAsync(files, messageContent,
                     username: message.Author.Username,
                     avatarUrl: message.Author.GetDisplayAvatarUrl() ?? message.Author.GetDefaultAvatarUrl())
                 .ConfigureAwait(false);
@@ -296,7 +295,7 @@ public class DmRelayService(
         }
     }
 
-    public async Task<DiscordWebhookClient?> GetOrCreateUserRelayWebhookAsync(IUser user)
+    public async Task<WebhookService.WebhookClientLease?> GetOrCreateUserRelayWebhookAsync(IUser user)
     {
         var categoryId = _options.DmRecipientsCategory;
 

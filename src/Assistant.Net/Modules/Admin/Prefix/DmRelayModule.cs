@@ -92,15 +92,15 @@ public class DmRelayModule(
                 if (urlMatch.Success) sb.AppendLine($"URL: {urlMatch.Groups["url"].Value}");
             }
 
-            var webhookClient = await dmRelayService.GetOrCreateUserRelayWebhookAsync(recipientUser)
+            using var webhookLease = await dmRelayService.GetOrCreateUserRelayWebhookAsync(recipientUser)
                 .ConfigureAwait(false);
-            if (webhookClient == null)
+            if (webhookLease == null)
             {
                 logger.LogWarning("Could not get webhook to log dm command for user {UserId}", recipientUser.Id);
                 return;
             }
 
-            var relayMsgId = await webhookClient.SendFilesAsync(logFiles, sb.ToString(),
+            var relayMsgId = await webhookLease.Client.SendFilesAsync(logFiles, sb.ToString(),
                     username: Context.User.Username,
                     avatarUrl: Context.User.GetDisplayAvatarUrl() ?? Context.User.GetDefaultAvatarUrl())
                 .ConfigureAwait(false);

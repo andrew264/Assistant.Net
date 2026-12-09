@@ -59,15 +59,15 @@ public class UserLogger(
 
             if (!logConfig.IsEnabled || logConfig.ChannelId == null) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var components = LogUiBuilder.BuildNicknameChangeComponent(before, after);
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: after.DisplayName,
                     avatarUrl: after.GetDisplayAvatarUrl() ?? after.GetDefaultAvatarUrl(),
@@ -77,8 +77,7 @@ public class UserLogger(
                     before.DisplayName, after.DisplayName);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {
@@ -105,10 +104,10 @@ public class UserLogger(
                     .ConfigureAwait(false);
                 if (!logConfig.IsEnabled || logConfig.ChannelId == null) continue;
 
-                var webhookClient = await webhookService
+                using var webhookLease = await webhookService
                     .GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                     .ConfigureAwait(false);
-                if (webhookClient == null) continue;
+                if (webhookLease == null) continue;
 
                 var (components, attachments) = await LogUiBuilder
                     .BuildUserProfileUpdateComponentAsync(before, after, httpClientFactory, logger)
@@ -116,7 +115,7 @@ public class UserLogger(
 
                 try
                 {
-                    var msgId = await webhookClient.SendFilesAsync(
+                    var msgId = await webhookLease.Client.SendFilesAsync(
                         attachments,
                         "",
                         username: client.CurrentUser.GlobalName,
@@ -130,8 +129,7 @@ public class UserLogger(
                         before, after);
 
                     if (logConfig.DeleteDelayMs > 0)
-                        _ = Task.Delay(logConfig.DeleteDelayMs)
-                            .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                        _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
                 }
                 catch (Exception ex)
                 {
@@ -156,15 +154,15 @@ public class UserLogger(
             var logConfig = await loggingConfigService.GetLogConfigAsync(guild.Id, LogType.User).ConfigureAwait(false);
             if (!logConfig.IsEnabled || logConfig.ChannelId == null) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var components = LogUiBuilder.BuildGuildEventComponent(user, "Left", Color.DarkGrey);
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: client.CurrentUser.GlobalName,
                     avatarUrl: client.CurrentUser.GetDisplayAvatarUrl() ?? client.CurrentUser.GetDefaultAvatarUrl(),
@@ -173,8 +171,7 @@ public class UserLogger(
                 logger.LogInformation("[GUILD] Leave @{User}: {GuildName}", user.Username, guild.Name);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {
@@ -194,15 +191,15 @@ public class UserLogger(
                 .ConfigureAwait(false);
             if (!logConfig.IsEnabled || logConfig.ChannelId == null) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var components = LogUiBuilder.BuildGuildEventComponent(member, "Joined", Color.Green);
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: client.CurrentUser.GlobalName,
                     avatarUrl: client.CurrentUser.GetDisplayAvatarUrl() ?? client.CurrentUser.GetDefaultAvatarUrl(),
@@ -211,8 +208,7 @@ public class UserLogger(
                 logger.LogInformation("[GUILD] Join @{User}: {GuildName}", member.Username, member.Guild.Name);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {
@@ -231,9 +227,9 @@ public class UserLogger(
             var logConfig = await loggingConfigService.GetLogConfigAsync(guild.Id, LogType.User).ConfigureAwait(false);
             if (!logConfig.IsEnabled || logConfig.ChannelId == null) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var banReason = "Not specified";
             try
@@ -251,7 +247,7 @@ public class UserLogger(
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: client.CurrentUser.GlobalName,
                     avatarUrl: client.CurrentUser.GetDisplayAvatarUrl() ?? client.CurrentUser.GetDefaultAvatarUrl(),
@@ -261,8 +257,7 @@ public class UserLogger(
                     banReason);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {
@@ -281,15 +276,15 @@ public class UserLogger(
             var logConfig = await loggingConfigService.GetLogConfigAsync(guild.Id, LogType.User).ConfigureAwait(false);
             if (!logConfig.IsEnabled || logConfig.ChannelId == null) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var components = LogUiBuilder.BuildUnbanEventComponent(user);
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: client.CurrentUser.GlobalName,
                     avatarUrl: client.CurrentUser.GetDisplayAvatarUrl() ?? client.CurrentUser.GetDefaultAvatarUrl(),
@@ -298,8 +293,7 @@ public class UserLogger(
                 logger.LogInformation("[GUILD] Unban @{User}: {GuildName}", user.Username, guild.Name);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {

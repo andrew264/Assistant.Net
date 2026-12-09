@@ -48,32 +48,32 @@ public class ReminderService(
         bool hasReminder;
         int reminderId;
         DateTime triggerTime;
-        CancellationToken waitToken;
+        CancellationTokenSource linkedSource;
 
         lock (_lock)
         {
             hasReminder = _queue.TryDequeue(out reminderId, out triggerTime);
-            waitToken = _waitCanceller.Token;
+            linkedSource = CancellationTokenSource.CreateLinkedTokenSource(_waitCanceller.Token, stoppingToken);
         }
 
+        using var wait = linkedSource;
         try
         {
-            using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(waitToken, stoppingToken);
             if (!hasReminder)
             {
-                await Task.Delay(Timeout.Infinite, linkedSource.Token).ConfigureAwait(false);
+                await Task.Delay(Timeout.Infinite, wait.Token).ConfigureAwait(false);
                 return;
             }
 
             var remaining = triggerTime - DateTime.UtcNow;
             while (remaining > TimeSpan.Zero)
             {
-                await Task.Delay(remaining > MaxDelay ? MaxDelay : remaining, linkedSource.Token)
+                await Task.Delay(remaining > MaxDelay ? MaxDelay : remaining, wait.Token)
                     .ConfigureAwait(false);
                 remaining = triggerTime - DateTime.UtcNow;
             }
 
-            linkedSource.Token.ThrowIfCancellationRequested();
+            wait.Token.ThrowIfCancellationRequested();
             await ProcessReminderAsync(reminderId, triggerTime).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -94,8 +94,9 @@ public class ReminderService(
     {
         lock (_lock)
         {
-            _waitCanceller.Cancel();
+            using var previous = _waitCanceller;
             _waitCanceller = new CancellationTokenSource();
+            previous.Cancel();
         }
     }
 

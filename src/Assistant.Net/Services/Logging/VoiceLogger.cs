@@ -51,9 +51,9 @@ public class VoiceLogger(
 
             if (!logConfig.IsEnabled || logConfig.ChannelId == null) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var actionDescription = new StringBuilder();
 
@@ -89,7 +89,7 @@ public class VoiceLogger(
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     components: components,
                     username: member.DisplayName,
                     avatarUrl: member.GetDisplayAvatarUrl() ?? member.GetDefaultAvatarUrl(),
@@ -100,8 +100,7 @@ public class VoiceLogger(
                     member.Username, actionDescription.ToString().Replace("\n", " "));
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {

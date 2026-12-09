@@ -353,8 +353,8 @@ public partial class TunnelService(
         var webhookChannelId = target.ParentChannelId ?? target.ChannelId;
         var threadId = target.ParentChannelId.HasValue ? (ulong?)target.ChannelId : null;
 
-        var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId).ConfigureAwait(false);
-        if (webhookClient == null)
+        using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId).ConfigureAwait(false);
+        if (webhookLease == null)
         {
             await RecordEndpointFailureAsync(tunnel.Id, target,
                 "Could not access or create webhook (check Manage Webhooks permission).").ConfigureAwait(false);
@@ -387,7 +387,7 @@ public partial class TunnelService(
             {
                 try
                 {
-                    relayedMsgId = await webhookClient.SendFilesAsync(
+                    relayedMsgId = await webhookLease.Client.SendFilesAsync(
                         fileAttachments,
                         content,
                         embeds: embeds,
@@ -408,7 +408,7 @@ public partial class TunnelService(
                     if (string.IsNullOrWhiteSpace(fallbackContent) && embeds.Length == 0)
                         return (target, null);
 
-                    relayedMsgId = await webhookClient.SendMessageAsync(
+                    relayedMsgId = await webhookLease.Client.SendMessageAsync(
                         fallbackContent,
                         embeds: embeds,
                         username: username,
@@ -426,7 +426,7 @@ public partial class TunnelService(
                 if (string.IsNullOrWhiteSpace(content) && embeds.Length == 0)
                     return (target, null);
 
-                relayedMsgId = await webhookClient.SendMessageAsync(
+                relayedMsgId = await webhookLease.Client.SendMessageAsync(
                     content,
                     embeds: embeds,
                     username: username,
@@ -479,9 +479,9 @@ public partial class TunnelService(
             var webhookChannelId = endpoint?.ParentChannelId ?? mapping.ChannelId;
             var threadId = endpoint?.ParentChannelId.HasValue == true ? (ulong?)mapping.ChannelId : null;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId)
                 .ConfigureAwait(false);
-            if (webhookClient == null) continue;
+            if (webhookLease == null) continue;
 
             var replyHeader = FormatReplyHeader(replyContext, mapping.ChannelId);
             var maxUploadLimit = Math.Max(
@@ -495,7 +495,7 @@ public partial class TunnelService(
 
             try
             {
-                await webhookClient.ModifyMessageAsync(mapping.MessageId, props =>
+                await webhookLease.Client.ModifyMessageAsync(mapping.MessageId, props =>
                 {
                     props.Content = content ?? string.Empty;
                     props.Embeds = embeds;
@@ -532,13 +532,13 @@ public partial class TunnelService(
             var webhookChannelId = endpoint?.ParentChannelId ?? row.ChannelId;
             var threadId = endpoint?.ParentChannelId.HasValue == true ? (ulong?)row.ChannelId : null;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId)
                 .ConfigureAwait(false);
-            if (webhookClient == null) continue;
+            if (webhookLease == null) continue;
 
             try
             {
-                await webhookClient.DeleteMessageAsync(row.MessageId, threadId: threadId).ConfigureAwait(false);
+                await webhookLease.Client.DeleteMessageAsync(row.MessageId, threadId: threadId).ConfigureAwait(false);
             }
             catch (HttpException ex) when (ex.HttpCode == HttpStatusCode.NotFound)
             {
@@ -568,13 +568,13 @@ public partial class TunnelService(
             var webhookChannelId = endpoint?.ParentChannelId ?? row.ChannelId;
             var threadId = endpoint?.ParentChannelId.HasValue == true ? (ulong?)row.ChannelId : null;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(webhookChannelId)
                 .ConfigureAwait(false);
-            if (webhookClient == null) continue;
+            if (webhookLease == null) continue;
 
             try
             {
-                await webhookClient.DeleteMessageAsync(row.MessageId, threadId: threadId).ConfigureAwait(false);
+                await webhookLease.Client.DeleteMessageAsync(row.MessageId, threadId: threadId).ConfigureAwait(false);
             }
             catch (HttpException ex) when (ex.HttpCode == HttpStatusCode.NotFound)
             {

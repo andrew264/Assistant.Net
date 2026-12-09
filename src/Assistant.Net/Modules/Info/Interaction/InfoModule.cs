@@ -27,7 +27,13 @@ public class InfoModule(
     ILogger<InfoModule> logger)
     : InteractionModuleBase<SocketInteractionContext>
 {
-    private static readonly DateTimeOffset ProcessStartTimeOffset = new(Process.GetCurrentProcess().StartTime);
+    private static readonly DateTimeOffset ProcessStartTimeOffset;
+
+    static InfoModule()
+    {
+        using var process = Process.GetCurrentProcess();
+        ProcessStartTimeOffset = new DateTimeOffset(process.StartTime);
+    }
 
     [SlashCommand("ping", "Check the bot's latency.")]
     public async Task PingAsync()
@@ -50,6 +56,7 @@ public class InfoModule(
         var lavalinkVersion = typeof(IAudioService).Assembly.GetName().Version?.ToString() ?? "N/A";
         var npgsqlVersion = typeof(NpgsqlConnection).Assembly.GetName().Version?.ToString() ?? "N/A";
 
+        using var process = Process.GetCurrentProcess();
         var container = new ContainerBuilder()
             .WithSection(section =>
             {
@@ -75,8 +82,8 @@ public class InfoModule(
                 $"**Gateway Ping:** {client.Latency}ms\n" +
                 $"**Voice Connections:** {audioService.Players.Players.Count()}\n" +
                 $"**Uptime:** {ProcessStartTimeOffset.GetRelativeTime()}\n" +
-                $"**Memory Usage:** {Process.GetCurrentProcess().WorkingSet64.ToHumanSize()}\n" +
-                $"**Threads:** {Process.GetCurrentProcess().Threads.Count}"))
+                $"**Memory Usage:** {process.WorkingSet64.ToHumanSize()}\n" +
+                $"**Threads:** {process.Threads.Count}"))
             .WithSeparator()
             .WithTextDisplay(new TextDisplayBuilder("### 📦 Application Info"))
             .WithTextDisplay(new TextDisplayBuilder(

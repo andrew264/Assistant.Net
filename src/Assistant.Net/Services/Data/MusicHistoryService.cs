@@ -1,8 +1,8 @@
-using System.Collections.Concurrent;
 using Assistant.Net.Data.Entities;
 using Assistant.Net.Data.Repositories.Interfaces;
 using Assistant.Net.Models.Music;
 using Assistant.Net.Options;
+using Assistant.Net.Utilities;
 using Lavalink4NET.Players;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -17,7 +17,7 @@ public class MusicHistoryService
     private readonly ILogger<MusicHistoryService> _logger;
     private readonly IMemoryCache _memoryCache;
     private readonly MusicOptions _musicOptions;
-    private readonly ConcurrentDictionary<ulong, SemaphoreSlim> _settingsLocks = new();
+    private readonly AsyncKeyedLock<ulong> _settingsLocks = new();
 
     private readonly IUnitOfWorkFactory _uowFactory;
 
@@ -110,21 +110,13 @@ public class MusicHistoryService
     {
         var cacheKey = $"{SettingsCachePrefix}{guildId}";
         if (_memoryCache.TryGetValue(cacheKey, out float cachedVolume)) return cachedVolume;
-        var guildLock = _settingsLocks.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
-        await guildLock.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (_memoryCache.TryGetValue(cacheKey, out cachedVolume)) return cachedVolume;
-            await using var uow = await _uowFactory.CreateAsync().ConfigureAwait(false);
-            var guild = await uow.Guilds.GetAsync(guildId).ConfigureAwait(false);
-            var volume = guild?.Music.Volume ?? _musicOptions.DefaultVolume;
-            _memoryCache.Set(cacheKey, volume, SettingsCacheDuration);
-            return volume;
-        }
-        finally
-        {
-            guildLock.Release();
-        }
+        using var guildLock = await _settingsLocks.AcquireAsync(guildId).ConfigureAwait(false);
+        if (_memoryCache.TryGetValue(cacheKey, out cachedVolume)) return cachedVolume;
+        await using var uow = await _uowFactory.CreateAsync().ConfigureAwait(false);
+        var guild = await uow.Guilds.GetAsync(guildId).ConfigureAwait(false);
+        var volume = guild?.Music.Volume ?? _musicOptions.DefaultVolume;
+        _memoryCache.Set(cacheKey, volume, SettingsCacheDuration);
+        return volume;
     }
 
     public async Task SetGuildVolumeAsync(ulong guildId, double volume)

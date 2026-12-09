@@ -51,9 +51,9 @@ public class PresenceLogger(
                 bClients.SetEquals(aClients) &&
                 before.Activities.SequenceEqual(after.Activities, ActivityComparer.Instance)) return;
 
-            var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
+            using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(logConfig.ChannelId.Value)
                 .ConfigureAwait(false);
-            if (webhookClient == null) return;
+            if (webhookLease == null) return;
 
             var statusSummary = ActivityUtils.SummarizeStatusChange(bClients, bStatus, aClients, aStatus);
             var logParts = new List<string>();
@@ -111,7 +111,7 @@ public class PresenceLogger(
 
             try
             {
-                var msgId = await webhookClient.SendMessageAsync(
+                var msgId = await webhookLease.Client.SendMessageAsync(
                     messageContent.Truncate(DiscordConfig.MaxMessageSize),
                     username: guildUser.DisplayName,
                     avatarUrl: user.GetDisplayAvatarUrl() ?? user.GetDefaultAvatarUrl(),
@@ -120,8 +120,7 @@ public class PresenceLogger(
                 ).ConfigureAwait(false);
 
                 if (logConfig.DeleteDelayMs > 0)
-                    _ = Task.Delay(logConfig.DeleteDelayMs)
-                        .ContinueWith(_ => webhookClient.DeleteMessageAsync(msgId).ConfigureAwait(false));
+                    _ = webhookLease.DeleteMessageAfterDelayAsync(msgId, logConfig.DeleteDelayMs, logger);
             }
             catch (Exception ex)
             {

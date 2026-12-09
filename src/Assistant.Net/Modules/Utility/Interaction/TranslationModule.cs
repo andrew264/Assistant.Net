@@ -100,16 +100,16 @@ public class TranslationModule(
             return;
         }
 
-        var webhookClient = await webhookService.GetOrCreateWebhookClientAsync(Context.Channel.Id,
+        using var webhookLease = await webhookService.GetOrCreateWebhookClientAsync(Context.Channel.Id,
                 WebhookService.DefaultWebhookName,
                 Context.Client.CurrentUser.GetDisplayAvatarUrl() ?? Context.Client.CurrentUser.GetDefaultAvatarUrl())
             .ConfigureAwait(false);
 
-        if (webhookClient != null)
+        if (webhookLease != null)
         {
             try
             {
-                await webhookClient.SendMessageAsync(
+                await webhookLease.Client.SendMessageAsync(
                     translatedText.Truncate(DiscordConfig.MaxMessageSize),
                     username: Context.User.GlobalName ?? Context.User.Username,
                     avatarUrl: Context.User.GetDisplayAvatarUrl() ?? Context.User.GetDefaultAvatarUrl(),
