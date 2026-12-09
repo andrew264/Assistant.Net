@@ -16,14 +16,14 @@ public class GeniusLyricsService(
     IOptions<ExternalApiOptions> externalApiOptions,
     ILogger<GeniusLyricsService> logger)
 {
+    internal const string HttpClientName = "GeniusClient";
+
     private const string GeniusApiBaseUrl = "https://api.genius.com";
     private const string GeniusApiSearchPath = "/search?q=";
     private const string SearchCacheKeyPrefix = "genius:search:";
     private const string SongCacheKeyPrefix = "genius:song:";
     private const string LyricsCacheKeyPrefix = "genius:lyrics:";
-    private const string HttpClientName = "GeniusClient";
     private const string GeniusBaseUrl = "https://genius.com";
-    private const string UserAgent = "Assistant.Net/1.0";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(6);
 
     private readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -51,14 +51,13 @@ public class GeniusLyricsService(
         var encodedQuery = HttpUtility.UrlEncode(searchQuery);
         var requestUrl = $"{GeniusApiBaseUrl}{GeniusApiSearchPath}{encodedQuery}";
 
-        var httpClient = httpClientFactory.CreateClient(HttpClientName);
-        var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+        using var httpClient = httpClientFactory.CreateClient(HttpClientName);
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", externalApiOptions.Value.GeniusToken);
-        request.Headers.UserAgent.ParseAdd(UserAgent);
 
         try
         {
-            var response = await httpClient.SendAsync(request).ConfigureAwait(false);
+            using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
             var responseContent = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
@@ -130,14 +129,13 @@ public class GeniusLyricsService(
 
         var requestUrl = $"{GeniusApiBaseUrl}/songs/{songId}";
 
-        var httpClient = httpClientFactory.CreateClient(HttpClientName);
-        var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+        using var httpClient = httpClientFactory.CreateClient(HttpClientName);
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", externalApiOptions.Value.GeniusToken);
-        request.Headers.UserAgent.ParseAdd(UserAgent);
 
         try
         {
-            var response = await httpClient.SendAsync(request).ConfigureAwait(false);
+            using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
             var responseContent = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
@@ -210,13 +208,14 @@ public class GeniusLyricsService(
         logger.LogDebug("Lyrics cache miss for songId: {SongId}. Fetching from Genius page.", songId);
 
         var songUrl = $"{GeniusBaseUrl}/{songPath.TrimStart('/')}";
-        var httpClient = httpClientFactory.CreateClient(HttpClientName);
-        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
-
         string htmlRaw;
         try
         {
-            htmlRaw = await httpClient.GetStringAsync(songUrl).ConfigureAwait(false);
+            using var httpClient = httpClientFactory.CreateClient(HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Get, songUrl);
+            using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            htmlRaw = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         }
         catch (HttpRequestException ex)
         {

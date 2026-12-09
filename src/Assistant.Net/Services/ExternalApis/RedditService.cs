@@ -17,6 +17,8 @@ public class RedditService(
     ILogger<RedditService> logger,
     IOptions<RedditOptions> redditOptions)
 {
+    internal const string HttpClientName = "Reddit";
+
     private const string OauthUrl = "https://oauth.reddit.com";
     private const string TokenUrl = "https://www.reddit.com/api/v1/access_token";
     private const string CachePrefix = "reddit:top:";
@@ -58,17 +60,13 @@ public class RedditService(
 
             logger.LogInformation("Requesting new Reddit API access token...");
 
-            var httpClient = httpClientFactory.CreateClient();
-            var request = new HttpRequestMessage(HttpMethod.Post, TokenUrl);
+            using var httpClient = httpClientFactory.CreateClient(HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Post, TokenUrl);
 
             var authValue =
                 Convert.ToBase64String(
                     Encoding.UTF8.GetBytes($"{redditOptions.Value.ClientId}:{redditOptions.Value.ClientSecret}"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Basic", authValue);
-
-            var botUsername = redditOptions.Value.Username ?? "UnknownBot";
-            var userAgent = $"Assistant.Net/1.0 by /u/{botUsername}";
-            request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
 
             var formData = new Dictionary<string, string>
             {
@@ -78,56 +76,54 @@ public class RedditService(
             };
             request.Content = new FormUrlEncodedContent(formData);
 
-            HttpResponseMessage response;
             try
             {
-                response = await httpClient.SendAsync(request).ConfigureAwait(false);
-            }
-            catch (HttpRequestException ex)
-            {
-                logger.LogError(ex, "HTTP error occurred while requesting Reddit access token.");
-                _accessToken = null;
-                _tokenExpiry = DateTimeOffset.MinValue;
-                return null;
-            }
+                using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
+                var responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
-            var responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogError(
-                    "Failed to get Reddit access token. Status: {StatusCode}, Reason: {ReasonPhrase}, Body: {Body}",
-                    response.StatusCode, response.ReasonPhrase, responseBody);
-                _accessToken = null;
-                _tokenExpiry = DateTimeOffset.MinValue;
-                return null;
-            }
-
-            try
-            {
-                var jsonResponse = JsonNode.Parse(responseBody);
-                var token = jsonResponse?["access_token"]?.GetValue<string>();
-                var expiresIn = jsonResponse?["expires_in"]?.GetValue<int>();
-
-                if (string.IsNullOrEmpty(token) || !expiresIn.HasValue)
+                if (!response.IsSuccessStatusCode)
                 {
-                    logger.LogError("Reddit access token response did not contain expected fields. Body: {Body}",
-                        responseBody);
+                    logger.LogError(
+                        "Failed to get Reddit access token. Status: {StatusCode}, Reason: {ReasonPhrase}, Body: {Body}",
+                        response.StatusCode, response.ReasonPhrase, responseBody);
                     _accessToken = null;
                     _tokenExpiry = DateTimeOffset.MinValue;
                     return null;
                 }
 
-                _accessToken = token;
-                _tokenExpiry = DateTimeOffset.UtcNow.AddSeconds(expiresIn.Value);
+                try
+                {
+                    var jsonResponse = JsonNode.Parse(responseBody);
+                    var token = jsonResponse?["access_token"]?.GetValue<string>();
+                    var expiresIn = jsonResponse?["expires_in"]?.GetValue<int>();
 
-                logger.LogInformation("Successfully obtained new Reddit API access token. Expires at: {Expiry}",
-                    _tokenExpiry);
-                return _accessToken;
+                    if (string.IsNullOrEmpty(token) || !expiresIn.HasValue)
+                    {
+                        logger.LogError("Reddit access token response did not contain expected fields. Body: {Body}",
+                            responseBody);
+                        _accessToken = null;
+                        _tokenExpiry = DateTimeOffset.MinValue;
+                        return null;
+                    }
+
+                    _accessToken = token;
+                    _tokenExpiry = DateTimeOffset.UtcNow.AddSeconds(expiresIn.Value);
+
+                    logger.LogInformation("Successfully obtained new Reddit API access token. Expires at: {Expiry}",
+                        _tokenExpiry);
+                    return _accessToken;
+                }
+                catch (JsonException ex)
+                {
+                    logger.LogError(ex, "Failed to parse Reddit access token response. Body: {Body}", responseBody);
+                    _accessToken = null;
+                    _tokenExpiry = DateTimeOffset.MinValue;
+                    return null;
+                }
             }
-            catch (JsonException ex)
+            catch (HttpRequestException ex)
             {
-                logger.LogError(ex, "Failed to parse Reddit access token response. Body: {Body}", responseBody);
+                logger.LogError(ex, "HTTP error occurred while requesting Reddit access token.");
                 _accessToken = null;
                 _tokenExpiry = DateTimeOffset.MinValue;
                 return null;
@@ -182,20 +178,16 @@ public class RedditService(
             return null;
         }
 
-        var botUsername = redditOptions.Value.Username ?? "UnknownBot";
-        var userAgent = $"Assistant.Net/1.0 by /u/{botUsername}";
-
         var apiUrl = $"{OauthUrl}/r/{subreddit}/top.json?limit={limit}&t={timeframe}";
 
         try
         {
-            var httpClient = httpClientFactory.CreateClient();
-            var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+            using var httpClient = httpClientFactory.CreateClient(HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
 
-            request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-            var response = await httpClient.SendAsync(request).ConfigureAwait(false);
+            using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
             switch (response.StatusCode)
             {
                 case HttpStatusCode.NotFound:

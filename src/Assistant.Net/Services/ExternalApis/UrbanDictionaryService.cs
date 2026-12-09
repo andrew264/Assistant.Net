@@ -11,6 +11,8 @@ public class UrbanDictionaryService(
     IMemoryCache memoryCache,
     ILogger<UrbanDictionaryService> logger)
 {
+    internal const string HttpClientName = "UrbanDictionary";
+
     private const string UdApiRandom = "https://api.urbandictionary.com/v0/random";
     private const string UdApiDefine = "https://api.urbandictionary.com/v0/define?term={0}";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(3); // 3-hour cache
@@ -34,8 +36,9 @@ public class UrbanDictionaryService(
 
         try
         {
-            var httpClient = httpClientFactory.CreateClient("UrbanDictionary");
-            var response = await httpClient.GetAsync(apiUrl).ConfigureAwait(false);
+            using var httpClient = httpClientFactory.CreateClient(HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+            using var response = await httpClient.SendAsync(request).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("Urban Dictionary API request failed with status code {StatusCode} for URL: {Url}",
