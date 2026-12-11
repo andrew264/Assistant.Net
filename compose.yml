@@ -36,8 +36,6 @@ services:
       Serilog__MinimumLevel__Override__System: "${SERILOG_SYSTEM_LEVEL:-Warning}"
       Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore: "${SERILOG_EF_CORE_LEVEL:-Warning}"
       Serilog__MinimumLevel__Override__Assistant.Net.Services.Core.DiscordBotService: Information
-      # Optional array entries pass through only when defined in .env.
-      Discord__TestGuilds__0:
     volumes:
       - type: bind
         source: ${ASSISTANT_RESOURCES_DIR:-./src/Assistant.Net/Resources}

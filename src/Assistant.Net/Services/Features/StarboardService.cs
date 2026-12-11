@@ -418,6 +418,7 @@ public class StarboardService(
             {
                 props.Content = "";
                 props.Components = components;
+                props.Flags = MessageFlags.ComponentsV2;
             }).ConfigureAwait(false);
         }
         catch (Exception ex)

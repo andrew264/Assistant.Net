@@ -20,6 +20,7 @@ public class ReminderService(
 
     private readonly Lock _lock = new();
     private readonly PriorityQueue<int, DateTime> _queue = new();
+    private readonly Dictionary<int, DateTime> _scheduledTriggers = new();
     private bool _isInitialized;
     private CancellationTokenSource _waitCanceller = new();
 
@@ -35,7 +36,11 @@ public class ReminderService(
         lock (_lock)
         {
             foreach (var (id, triggerTime) in reminders)
+            {
+                _scheduledTriggers[id] = triggerTime;
                 _queue.Enqueue(id, triggerTime);
+            }
+
             _isInitialized = true;
         }
 
@@ -52,7 +57,16 @@ public class ReminderService(
 
         lock (_lock)
         {
-            hasReminder = _queue.TryDequeue(out reminderId, out triggerTime);
+            hasReminder = false;
+            while (_queue.TryDequeue(out reminderId, out triggerTime))
+            {
+                if (!_scheduledTriggers.TryGetValue(reminderId, out var scheduledTime) ||
+                    scheduledTime != triggerTime) continue;
+
+                hasReminder = true;
+                break;
+            }
+
             linkedSource = CancellationTokenSource.CreateLinkedTokenSource(_waitCanceller.Token, stoppingToken);
         }
 
@@ -81,7 +95,9 @@ public class ReminderService(
             if (!hasReminder || stoppingToken.IsCancellationRequested) return;
             lock (_lock)
             {
-                _queue.Enqueue(reminderId, triggerTime);
+                if (_scheduledTriggers.TryGetValue(reminderId, out var scheduledTime) &&
+                    scheduledTime == triggerTime)
+                    ReplaceQueueEntryLocked(reminderId, triggerTime);
             }
         }
         catch (Exception ex)
@@ -100,13 +116,77 @@ public class ReminderService(
         }
     }
 
+    private void EnqueueReminder(int reminderId, DateTime triggerTime)
+    {
+        lock (_lock)
+        {
+            _scheduledTriggers[reminderId] = triggerTime;
+            ReplaceQueueEntryLocked(reminderId, triggerTime);
+        }
+
+        InterruptWait();
+    }
+
+    private void RemoveQueueEntry(int reminderId)
+    {
+        lock (_lock)
+        {
+            _scheduledTriggers.Remove(reminderId);
+            RemoveQueueEntriesLocked(reminderId);
+        }
+
+        InterruptWait();
+    }
+
+    private void RemoveQueueEntryIfCurrent(int reminderId, DateTime triggerTime)
+    {
+        lock (_lock)
+        {
+            if (!_scheduledTriggers.TryGetValue(reminderId, out var scheduledTime) || scheduledTime != triggerTime)
+                return;
+
+            _scheduledTriggers.Remove(reminderId);
+            RemoveQueueEntriesLocked(reminderId);
+        }
+
+        InterruptWait();
+    }
+
+    private void ReplaceQueueEntryLocked(int reminderId, DateTime triggerTime)
+    {
+        var remaining = _queue.UnorderedItems.Where(item => item.Element != reminderId).ToArray();
+        _queue.Clear();
+        foreach (var item in remaining)
+            _queue.Enqueue(item.Element, item.Priority);
+        _queue.Enqueue(reminderId, triggerTime);
+    }
+
+    private void RemoveQueueEntriesLocked(int reminderId)
+    {
+        var remaining = _queue.UnorderedItems.Where(item => item.Element != reminderId).ToArray();
+        _queue.Clear();
+        foreach (var item in remaining)
+            _queue.Enqueue(item.Element, item.Priority);
+    }
+
     private async Task ProcessReminderAsync(int reminderId, DateTime expectedTriggerTime)
     {
+        lock (_lock)
+        {
+            if (!_scheduledTriggers.TryGetValue(reminderId, out var scheduledTime) ||
+                scheduledTime != expectedTriggerTime) return;
+        }
+
         await using var uow = await uowFactory.CreateAsync().ConfigureAwait(false);
         var reminder = await uow.Reminders.GetByIdAsync(reminderId).ConfigureAwait(false);
 
-        if (reminder is not { Schedule.IsActive: true }) return;
-        if (reminder.Schedule.TriggerTime > expectedTriggerTime.AddSeconds(5)) return;
+        var scheduleDifference = reminder?.Schedule.TriggerTime - expectedTriggerTime;
+        if (reminder is not { Schedule.IsActive: true } ||
+            (scheduleDifference.HasValue && Math.Abs(scheduleDifference.Value.TotalSeconds) > 5))
+        {
+            RemoveQueueEntryIfCurrent(reminderId, expectedTriggerTime);
+            return;
+        }
 
         try
         {
@@ -147,6 +227,7 @@ public class ReminderService(
         {
             uow.Reminders.Remove(reminder);
             await SaveChangesSafelyAsync(uow, $"Deleted one-time reminder (ID: {reminder.Id}).");
+            RemoveQueueEntryIfCurrent(reminder.Id, reminder.Schedule.TriggerTime);
         }
         else
         {
@@ -158,11 +239,7 @@ public class ReminderService(
                 await SaveChangesSafelyAsync(uow,
                     $"Updated recurring reminder (ID: {reminder.Id}). Next trigger: {nextTrigger.Value}");
 
-                lock (_lock)
-                {
-                    _queue.Enqueue(reminder.Id, reminder.Schedule.TriggerTime);
-                    InterruptWait();
-                }
+                EnqueueReminder(reminder.Id, reminder.Schedule.TriggerTime);
             }
             else
             {
@@ -171,6 +248,7 @@ public class ReminderService(
                 reminder.Schedule.LastTriggered = triggerTime;
                 reminder.Schedule.IsActive = false;
                 await SaveChangesSafelyAsync(uow, $"Deactivated invalid recurring reminder (ID: {reminder.Id}).");
+                RemoveQueueEntryIfCurrent(reminder.Id, triggerTime);
             }
         }
     }
@@ -206,12 +284,7 @@ public class ReminderService(
             uow.Reminders.Add(reminder);
             await uow.SaveChangesAsync().ConfigureAwait(false);
 
-            lock (_lock)
-            {
-                _queue.Enqueue(reminder.Id, reminder.Schedule.TriggerTime);
-            }
-
-            InterruptWait();
+            EnqueueReminder(reminder.Id, reminder.Schedule.TriggerTime);
 
             logger.LogInformation("Created reminder (ID: {Id}) for User {TargetUserId}.", reminder.Id, targetId);
             return reminder;
@@ -254,14 +327,13 @@ public class ReminderService(
 
             await uow.SaveChangesAsync().ConfigureAwait(false);
 
-            if (!newTriggerTime.HasValue && isActive != true) return (true, true, reminder);
+            if (!newTriggerTime.HasValue && !isActive.HasValue) return (true, true, reminder);
 
-            lock (_lock)
-            {
-                _queue.Enqueue(reminder.Id, reminder.Schedule.TriggerTime);
-            }
+            if (reminder.Schedule.IsActive)
+                EnqueueReminder(reminder.Id, reminder.Schedule.TriggerTime);
+            else
+                RemoveQueueEntry(reminder.Id);
 
-            InterruptWait();
             return (true, true, reminder);
         }
         catch (Exception ex)
@@ -281,6 +353,7 @@ public class ReminderService(
 
             uow.Reminders.Remove(reminder);
             await uow.SaveChangesAsync().ConfigureAwait(false);
+            RemoveQueueEntry(reminderId);
             return (true, true);
         }
         catch (Exception ex)

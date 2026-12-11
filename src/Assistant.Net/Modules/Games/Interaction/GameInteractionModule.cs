@@ -171,5 +171,6 @@ public class GameInteractionModule(
         return await GetOriginalResponseAsync().ConfigureAwait(false);
     }
 
-    private Task ReportStartErrorAsync(IUserMessage _, string error) => FollowupAsync(error, ephemeral: true);
+    private static Task ReportStartErrorAsync(IUserMessage response, string error) =>
+        response.ModifyAsync(props => props.Content = error);
 }

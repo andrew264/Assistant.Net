@@ -18,16 +18,16 @@ public static class PlaylistUiFactory
     public const string DashSelectId = "playlist:dash:select";
     public const string DashCreateId = "playlist:dash:create";
     public const string DashBackId = "playlist:dash:back";
-    public const string DashNavPrefix = "playlist:dash:nav"; // :playlistId:page:action
-    public const string DashActionPrefix = "playlist:dash:act"; // :playlistId:action
-    public const string DashDeleteConfirmId = "playlist:dash:del_confirm"; // :playlistId
-    public const string DashRemoveSelectId = "playlist:dash:rem_sel"; // :playlistId:page
-    public const string DashShareSelectId = "playlist:dash:share_sel"; // :playlistId
-    public const string DashCancelId = "playlist:dash:cancel"; // :playlistId
+    public const string DashNavPrefix = "playlist:dash:nav"; // :requesterId:playlistId:page:action
+    public const string DashActionPrefix = "playlist:dash:act"; // :requesterId:playlistId:action
+    public const string DashDeleteConfirmId = "playlist:dash:del_confirm"; // :requesterId:playlistId
+    public const string DashRemoveSelectId = "playlist:dash:rem_sel"; // :requesterId:playlistId:page
+    public const string DashShareSelectId = "playlist:dash:share_sel"; // :requesterId:playlistId
+    public const string DashCancelId = "playlist:dash:cancel"; // :requesterId:playlistId
 
     private const int ItemsPerPage = 10;
 
-    public static MessageComponent BuildPlaylistDashboard(List<PlaylistSummary> playlists, ulong userId)
+    public static MessageComponent BuildPlaylistDashboard(List<PlaylistSummary> playlists, ulong requesterId)
     {
         var container = new ContainerBuilder()
             .WithTextDisplay(new TextDisplayBuilder("# Playlists"))
@@ -50,13 +50,13 @@ public static class PlaylistUiFactory
             selectRow = new ActionRowBuilder()
                 .WithComponents([
                     new SelectMenuBuilder()
-                        .WithCustomId(DashSelectId)
+                        .WithCustomId($"{DashSelectId}:{requesterId}")
                         .WithPlaceholder("Select a playlist...")
                         .WithOptions(selectOptions)
                 ]);
 
         var buttonRow = new ActionRowBuilder()
-            .WithButton("Create New Playlist", DashCreateId, ButtonStyle.Success, new Emoji("➕"));
+            .WithButton("Create New Playlist", $"{DashCreateId}:{requesterId}", ButtonStyle.Success, new Emoji("➕"));
 
         if (selectRow != null) container.WithActionRow(selectRow);
         container.WithActionRow(buttonRow);
@@ -67,6 +67,7 @@ public static class PlaylistUiFactory
     public static MessageComponent BuildPlaylistDetail(
         PlaylistEntity playlist,
         int currentPage,
+        ulong requesterId,
         PlaylistViewMode mode = PlaylistViewMode.View,
         string? statusMessage = null)
     {
@@ -117,57 +118,68 @@ public static class PlaylistUiFactory
         switch (mode)
         {
             case PlaylistViewMode.View:
-                AddViewModeControls(container, playlist.Id, currentPage, totalPages);
+                AddViewModeControls(container, playlist.Id, requesterId, currentPage, totalPages);
                 break;
             case PlaylistViewMode.Remove:
-                AddRemoveModeControls(container, playlist, currentPage);
+                AddRemoveModeControls(container, playlist, requesterId, currentPage);
                 break;
             case PlaylistViewMode.Share:
-                AddShareModeControls(container, playlist.Id);
+                AddShareModeControls(container, playlist.Id, requesterId);
                 break;
             case PlaylistViewMode.DeleteConfirm:
-                AddDeleteConfirmControls(container, playlist.Id, playlist.Name);
+                AddDeleteConfirmControls(container, playlist.Id, requesterId, playlist.Name);
                 break;
         }
 
         return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
-    private static void AddViewModeControls(ContainerBuilder container, long playlistId, int currentPage,
+    private static void AddViewModeControls(ContainerBuilder container, long playlistId, ulong requesterId,
+        int currentPage,
         int totalPages)
     {
         // Pagination
         container.WithTextDisplay(new TextDisplayBuilder($"Page {currentPage}/{totalPages}"));
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("◀", $"{DashNavPrefix}:{playlistId}:{currentPage - 1}:prev", ButtonStyle.Secondary,
+            .WithButton("◀", $"{DashNavPrefix}:{requesterId}:{playlistId}:{currentPage - 1}:prev",
+                ButtonStyle.Secondary,
                 disabled: currentPage == 1)
-            .WithButton("▶", $"{DashNavPrefix}:{playlistId}:{currentPage + 1}:next", ButtonStyle.Secondary,
+            .WithButton("▶", $"{DashNavPrefix}:{requesterId}:{playlistId}:{currentPage + 1}:next",
+                ButtonStyle.Secondary,
                 disabled: currentPage == totalPages)
         );
 
         // Primary Actions
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Play", $"{DashActionPrefix}:{playlistId}:play", ButtonStyle.Success, new Emoji("▶️"))
-            .WithButton("Shuffle", $"{DashActionPrefix}:{playlistId}:shuffle", ButtonStyle.Secondary, new Emoji("🔀"))
-            .WithButton("Add Song", $"{DashActionPrefix}:{playlistId}:add", ButtonStyle.Primary, new Emoji("➕"))
+            .WithButton("Play", $"{DashActionPrefix}:{requesterId}:{playlistId}:play", ButtonStyle.Success,
+                new Emoji("▶️"))
+            .WithButton("Shuffle", $"{DashActionPrefix}:{requesterId}:{playlistId}:shuffle", ButtonStyle.Secondary,
+                new Emoji("🔀"))
+            .WithButton("Add Song", $"{DashActionPrefix}:{requesterId}:{playlistId}:add", ButtonStyle.Primary,
+                new Emoji("➕"))
         );
 
         // Management Actions
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Rename", $"{DashActionPrefix}:{playlistId}:rename", ButtonStyle.Secondary, new Emoji("✏️"))
-            .WithButton("Remove Songs", $"{DashActionPrefix}:{playlistId}:mode_remove", ButtonStyle.Secondary,
+            .WithButton("Rename", $"{DashActionPrefix}:{requesterId}:{playlistId}:rename", ButtonStyle.Secondary,
+                new Emoji("✏️"))
+            .WithButton("Remove Songs", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_remove",
+                ButtonStyle.Secondary,
                 new Emoji("🗑️"))
-            .WithButton("Share", $"{DashActionPrefix}:{playlistId}:mode_share", ButtonStyle.Secondary, new Emoji("📤"))
-            .WithButton("Delete", $"{DashActionPrefix}:{playlistId}:mode_delete", ButtonStyle.Danger, new Emoji("✖️"))
+            .WithButton("Share", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_share", ButtonStyle.Secondary,
+                new Emoji("📤"))
+            .WithButton("Delete", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_delete", ButtonStyle.Danger,
+                new Emoji("✖️"))
         );
 
         // Back Button
         container.WithSeparator();
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Back to Dashboard", DashBackId, ButtonStyle.Secondary, new Emoji("↩️")));
+            .WithButton("Back to Dashboard", $"{DashBackId}:{requesterId}", ButtonStyle.Secondary, new Emoji("↩️")));
     }
 
-    private static void AddRemoveModeControls(ContainerBuilder container, PlaylistEntity playlist, int currentPage)
+    private static void AddRemoveModeControls(ContainerBuilder container, PlaylistEntity playlist, ulong requesterId,
+        int currentPage)
     {
         var songsOnPage = playlist.Items
             .OrderBy(i => i.Position)
@@ -187,7 +199,7 @@ public static class PlaylistUiFactory
             container.WithActionRow(new ActionRowBuilder()
                 .WithComponents([
                     new SelectMenuBuilder()
-                        .WithCustomId($"{DashRemoveSelectId}:{playlist.Id}:{currentPage}")
+                        .WithCustomId($"{DashRemoveSelectId}:{requesterId}:{playlist.Id}:{currentPage}")
                         .WithPlaceholder("Choose songs...")
                         .WithMinValues(1)
                         .WithMaxValues(options.Count)
@@ -200,10 +212,10 @@ public static class PlaylistUiFactory
         }
 
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Cancel", $"{DashCancelId}:{playlist.Id}", ButtonStyle.Secondary));
+            .WithButton("Cancel", $"{DashCancelId}:{requesterId}:{playlist.Id}", ButtonStyle.Secondary));
     }
 
-    private static void AddShareModeControls(ContainerBuilder container, long playlistId)
+    private static void AddShareModeControls(ContainerBuilder container, long playlistId, ulong requesterId)
     {
         container.WithTextDisplay(new TextDisplayBuilder("**Select a user to share this playlist with:**"));
 
@@ -211,22 +223,23 @@ public static class PlaylistUiFactory
             .WithComponents([
                 new SelectMenuBuilder()
                     .WithType(ComponentType.UserSelect)
-                    .WithCustomId($"{DashShareSelectId}:{playlistId}")
+                    .WithCustomId($"{DashShareSelectId}:{requesterId}:{playlistId}")
                     .WithPlaceholder("Search for a user...")
             ]));
 
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Cancel", $"{DashCancelId}:{playlistId}", ButtonStyle.Secondary));
+            .WithButton("Cancel", $"{DashCancelId}:{requesterId}:{playlistId}", ButtonStyle.Secondary));
     }
 
-    private static void AddDeleteConfirmControls(ContainerBuilder container, long playlistId, string playlistName)
+    private static void AddDeleteConfirmControls(ContainerBuilder container, long playlistId, ulong requesterId,
+        string playlistName)
     {
         container.WithAccentColor(Color.Red);
         container.WithTextDisplay(new TextDisplayBuilder($"⚠️ **Are you sure you want to delete '{playlistName}'?**"));
         container.WithTextDisplay(new TextDisplayBuilder("This action cannot be undone."));
 
         container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Yes, Delete", $"{DashDeleteConfirmId}:{playlistId}", ButtonStyle.Danger)
-            .WithButton("Cancel", $"{DashCancelId}:{playlistId}", ButtonStyle.Secondary));
+            .WithButton("Yes, Delete", $"{DashDeleteConfirmId}:{requesterId}:{playlistId}", ButtonStyle.Danger)
+            .WithButton("Cancel", $"{DashCancelId}:{requesterId}:{playlistId}", ButtonStyle.Secondary));
     }
 }

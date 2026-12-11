@@ -15,6 +15,7 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
 {
     private const string VoteButtonPrefix = "poll:vote:";
     private const string SkipButtonPrefix = "poll:skip:";
+    private const int MaxCandidateLabelLength = 80;
 
     [SlashCommand("create", "Set up the candidates for an Elo poll in this channel.")]
     public async Task CreatePollAsync(
@@ -40,6 +41,12 @@ public class VotingModule(ILogger<VotingModule> logger, PollService pollService)
         {
             await RespondAsync("Please provide at least two unique, non-empty candidates separated by commas.",
                 ephemeral: true).ConfigureAwait(false);
+            return;
+        }
+
+        if (candidateList.Any(candidate => candidate.Length > MaxCandidateLabelLength))
+        {
+            await RespondAsync("Each candidate must be 80 characters or fewer.", ephemeral: true).ConfigureAwait(false);
             return;
         }
 

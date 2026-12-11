@@ -3,7 +3,6 @@ using Assistant.Net.Utilities;
 using Assistant.Net.Utilities.Ui;
 using Discord;
 using Discord.Interactions;
-using Discord.WebSocket;
 
 namespace Assistant.Net.Modules.Utility.Interaction;
 
@@ -300,7 +299,6 @@ public class ReminderModule(ReminderService reminderService)
 
         var modalBuilder = new ModalBuilder()
             .WithTitle($"Edit Reminder #{reminder.Id}")
-            .WithCustomId($"remind:modal:edit:{reminder.Id}")
             .AddTextInput("Title (Optional)", "reminder_title", value: reminder.Title, required: false, maxLength: 200)
             .AddTextInput("Message", "message", TextInputStyle.Paragraph, value: reminder.Message, maxLength: 1000)
             .AddTextInput("Time (e.g., 'in 1 hour', 'tomorrow')", "time", placeholder: "Leave empty to keep current",
@@ -309,15 +307,16 @@ public class ReminderModule(ReminderService reminderService)
 
         if (reminder.IsDm)
         {
+            var currentTargetId = reminder.TargetUserId ?? reminder.CreatorId;
             var menu = new SelectMenuBuilder()
                 .WithCustomId("remind:edit:user")
                 .WithType(ComponentType.UserSelect)
                 .WithMinValues(1)
                 .WithMaxValues(1);
-
-            var currentTargetId = reminder.TargetUserId ?? reminder.CreatorId;
             menu.AddDefaultValue(currentTargetId, SelectDefaultValueType.User);
             modalBuilder.AddSelectMenu("Target User", menu);
+            await RespondWithModalAsync(modalBuilder.WithCustomId($"remind:modal:edit:user:{reminder.Id}").Build())
+                .ConfigureAwait(false);
         }
         else
         {
@@ -327,17 +326,24 @@ public class ReminderModule(ReminderService reminderService)
                 .WithChannelTypes(ChannelType.Text)
                 .WithMinValues(1)
                 .WithMaxValues(1);
-
             if (reminder.ChannelId != 0)
                 menu.AddDefaultValue(reminder.ChannelId, SelectDefaultValueType.Channel);
             modalBuilder.AddSelectMenu("Target Channel", menu);
+            await RespondWithModalAsync(modalBuilder.WithCustomId($"remind:modal:edit:channel:{reminder.Id}").Build())
+                .ConfigureAwait(false);
         }
-
-        await RespondWithModalAsync(modalBuilder.Build()).ConfigureAwait(false);
     }
 
-    [ModalInteraction("remind:modal:edit:*", true)]
-    public async Task HandleEditModalSubmitAsync(int reminderId, ReminderEditModal modal)
+    [ModalInteraction("remind:modal:edit:user:*", true)]
+    public Task HandleEditUserModalSubmitAsync(int reminderId, ReminderEditUserModal modal) =>
+        HandleEditModalSubmitAsync(reminderId, modal, modal.TargetUser, null);
+
+    [ModalInteraction("remind:modal:edit:channel:*", true)]
+    public Task HandleEditChannelModalSubmitAsync(int reminderId, ReminderEditChannelModal modal) =>
+        HandleEditModalSubmitAsync(reminderId, modal, null, modal.TargetChannel);
+
+    private async Task HandleEditModalSubmitAsync(int reminderId, ReminderEditModal modal, IUser[]? selectedUsers,
+        IChannel[]? selectedChannels)
     {
         await DeferAsync(true).ConfigureAwait(false);
 
@@ -370,28 +376,20 @@ public class ReminderModule(ReminderService reminderService)
         ulong? newChannelId = null;
         ulong? newTargetUserId = null;
 
-        if (Context.Interaction is SocketModal socketModal)
+        if (selectedUsers is { Length: > 0 })
         {
-            var userSelect = socketModal.Data.Components
-                .FirstOrDefault(c => c.CustomId == "remind:edit:user");
-            var chanSelect = socketModal.Data.Components
-                .FirstOrDefault(c => c.CustomId == "remind:edit:chan");
-
-            if (userSelect is { Values.Count: > 0 } && ulong.TryParse(userSelect.Values.First(), out var uid))
+            var user = selectedUsers[0];
+            if (user.IsBot)
             {
-                var user = await Context.Client.GetUserAsync(uid);
-                if (user is { IsBot: true })
-                {
-                    await FollowupAsync("You cannot set a reminder for a bot.", ephemeral: true).ConfigureAwait(false);
-                    return;
-                }
+                await FollowupAsync("You cannot set a reminder for a bot.", ephemeral: true).ConfigureAwait(false);
+                return;
+            }
 
-                newTargetUserId = uid;
-            }
-            else if (chanSelect is { Values.Count: > 0 } && ulong.TryParse(chanSelect.Values.First(), out var cid))
-            {
-                newChannelId = cid;
-            }
+            newTargetUserId = user.Id;
+        }
+        else if (selectedChannels is { Length: > 0 })
+        {
+            newChannelId = selectedChannels[0].Id;
         }
 
         var (success, found, updatedReminder) = await reminderService.EditReminderAsync(
@@ -473,11 +471,22 @@ public class ReminderCreateModal : IModal
     public string Title { get; set; } = "Set Reminder";
 }
 
-public class ReminderEditModal : IModal
+public abstract class ReminderEditModal : IModal
 {
     [ModalTextInput("reminder_title")] public string? ReminderTitle { get; set; }
     [ModalTextInput("message")] public string Message { get; set; } = string.Empty;
     [ModalTextInput("time")] public string? Time { get; set; }
     [ModalRadioGroup("repeat")] public string? Repeat { get; set; }
-    public string Title => "Edit Reminder";
+    public string Title { get; set; } = "Edit Reminder";
+}
+
+public class ReminderEditUserModal : ReminderEditModal
+{
+    [ModalUserSelect("remind:edit:user")] public IUser[]? TargetUser { get; set; }
+}
+
+public class ReminderEditChannelModal : ReminderEditModal
+{
+    [ModalChannelSelect("remind:edit:chan")]
+    public IChannel[]? TargetChannel { get; set; }
 }

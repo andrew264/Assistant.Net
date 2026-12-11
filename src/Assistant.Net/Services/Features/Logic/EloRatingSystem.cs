@@ -141,17 +141,4 @@ public class EloRatingSystem
 
         return new ComponentBuilderV2().WithContainer(container).Build();
     }
-
-    public static string EncodeCandidate(string candidate) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(candidate))
-            .Replace('+', '-')
-            .Replace('/', '_');
-
-    public static string DecodeCandidate(string encodedCandidate)
-    {
-        var base64 = encodedCandidate
-            .Replace('-', '+')
-            .Replace('_', '/');
-        return Encoding.UTF8.GetString(Convert.FromBase64String(base64));
-    }
 }

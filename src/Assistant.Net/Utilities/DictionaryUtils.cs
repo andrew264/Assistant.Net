@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Text;
 using Assistant.Net.Models.UrbanDictionary;
 using Assistant.Net.Services.ExternalApis;
@@ -53,8 +54,7 @@ public static class DictionaryUtils
 
         if (totalPages <= 1) return new ComponentBuilderV2().WithContainer(container).Build();
         // Encode search term to safely include in custom ID
-        var encodedSearchTerm =
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(searchTerm)).Replace('+', '-').Replace('/', '_');
+        var encodedSearchTerm = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(searchTerm));
 
         var footerText = $"Definition {currentPage + 1} of {totalPages}";
         container.WithTextDisplay(new TextDisplayBuilder(footerText));

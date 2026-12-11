@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Text;
 using Assistant.Net.Services.ExternalApis;
 using Assistant.Net.Utilities;
@@ -43,8 +44,7 @@ public class DictionaryInteractionModule(
         string? searchTerm;
         try
         {
-            var base64 = encodedSearchTerm.Replace('-', '+').Replace('_', '/');
-            searchTerm = Encoding.UTF8.GetString(Convert.FromBase64String(base64));
+            searchTerm = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(encodedSearchTerm));
             if (searchTerm == "_RANDOM_")
                 searchTerm = null;
         }
