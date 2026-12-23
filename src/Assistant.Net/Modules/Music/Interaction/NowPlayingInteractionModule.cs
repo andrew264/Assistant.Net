@@ -8,6 +8,7 @@ using Discord;
 using Discord.Interactions;
 using Discord.WebSocket;
 using Lavalink4NET.Clients;
+using Lavalink4NET.Players;
 using Lavalink4NET.Players.Queued;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -62,15 +63,32 @@ public class NowPlayingInteractionModule(
 
         await DeferAsync().ConfigureAwait(false);
 
-        var (player, isError) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.RequireSame)
-            .ConfigureAwait(false);
-
-        if (isError || player == null)
+        if (action == "view_queue")
         {
-            if (!isError)
-                await FollowupAsync(MusicModuleHelpers.GetPlayerRetrieveErrorMessage(0), ephemeral: true)
+            var (queuePlayer, _) = await GetVerifiedPlayerAsync(memberBehavior: MemberVoiceStateBehavior.Ignore)
+                .ConfigureAwait(false);
+            if (queuePlayer is null) return;
+
+            var messageId = (Context.Interaction as SocketMessageComponent)?.Message.Id ?? Context.Interaction.Id;
+            var (queueComponents, queueError) =
+                MusicService.BuildQueueComponents(queuePlayer, 1, messageId, Context.User.Id);
+            if (queueError is not null || queueComponents is null)
+                await FollowupAsync(queueError ?? "The queue is empty.", ephemeral: true).ConfigureAwait(false);
+            else
+                await FollowupAsync(components: queueComponents, ephemeral: true, flags: MessageFlags.ComponentsV2)
                     .ConfigureAwait(false);
-            await nowPlayingService.RemoveNowPlayingMessageAsync(guildIdParam).ConfigureAwait(false);
+            return;
+        }
+
+        var (player, status) = await MusicService.GetPlayerForContextAsync(Context.Guild, Context.User,
+            Context.Channel, PlayerChannelBehavior.None, MemberVoiceStateBehavior.RequireSame).ConfigureAwait(false);
+
+        if (player is null)
+        {
+            await FollowupAsync(MusicModuleHelpers.GetPlayerRetrieveErrorMessage(status), ephemeral: true)
+                .ConfigureAwait(false);
+            if (status == PlayerRetrieveStatus.BotNotConnected)
+                await nowPlayingService.RemoveNowPlayingMessageAsync(guildIdParam).ConfigureAwait(false);
             return;
         }
 

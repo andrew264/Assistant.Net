@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Text;
 using Assistant.Net.Options;
 using Assistant.Net.Services.Music.Logic;
 using Assistant.Net.Utilities;
@@ -289,6 +290,25 @@ public class NowPlayingService(
             return;
         }
 
+        var previewCount = Math.Min(5, player.Queue.Count);
+        var upNextBuilder = new StringBuilder();
+        for (var i = 0; i < previewCount; i++)
+        {
+            ITrackQueueItem item;
+            try
+            {
+                item = player.Queue[i];
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                break;
+            }
+
+            if (i > 0) upNextBuilder.Append('|');
+            upNextBuilder.Append(item.Track?.Uri?.ToString() ??
+                                 item.Track?.Title ?? string.Empty);
+        }
+
         var currentState = new NowPlayingState(
             player.CurrentTrack.Uri?.ToString(),
             player.State,
@@ -296,7 +316,7 @@ public class NowPlayingService(
             player.Volume,
             player.RepeatMode,
             player.Queue.Count,
-            player.Queue.Count > 0 ? player.Queue[0].Track?.Uri?.ToString() : null
+            upNextBuilder.ToString()
         );
 
         if (npInfo.LastState != null && npInfo.LastState.Equals(currentState)) return;
@@ -368,6 +388,6 @@ public class NowPlayingService(
         float Volume,
         TrackRepeatMode RepeatMode,
         int QueueCount,
-        string? NextTrackUri
+        string UpNextPreviewKey
     );
 }

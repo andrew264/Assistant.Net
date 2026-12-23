@@ -164,7 +164,7 @@ public static class UserUtils
         string? roleString = null;
         var roles = guildUser?.Roles.Where(r => !r.IsEveryone).OrderByDescending(r => r.Position).ToList();
         if (roles is { Count: > 0 })
-            roleString = string.Join(" ", roles.Select(r => r.Mention)).Truncate(4000);
+            roleString = string.Join(" ", roles.Select(r => r.Mention)).Truncate(2500);
 
         var activities = (guildUser?.Activities ?? targetUser.Activities).ToList();
 
@@ -180,7 +180,8 @@ public static class UserUtils
 
         headerSection.WithAccessory(new ThumbnailBuilder
         {
-            Media = new UnfurledMediaItemProperties { Url = avatarUrl }
+            Media = new UnfurledMediaItemProperties { Url = avatarUrl },
+            Size = ThumbnailSize.Large
         });
 
         container.WithSection(headerSection);
@@ -188,28 +189,39 @@ public static class UserUtils
         container.WithSeparator()
             .WithTextDisplay(new TextDisplayBuilder(timestampsContent.ToString()));
 
-        if (roleString != null)
-            container.WithSeparator()
-                .WithTextDisplay(new TextDisplayBuilder($"## Roles ({roles!.Count})"))
-                .WithTextDisplay(new TextDisplayBuilder(roleString));
+        var activityComponents = new List<IMessageComponentBuilder>();
+        foreach (var activity in activities) AddActivityComponent(activityComponents, activity);
 
-        if (activities.Count > 0)
-        {
-            container.WithSeparator()
-                .WithTextDisplay(new TextDisplayBuilder("## Activities"));
+        var hasCollapsible = roleString != null || activityComponents.Count > 0;
+        if (hasCollapsible)
+            container.WithCollapsible(collapsible =>
+            {
+                if (roleString != null)
+                    collapsible.AddItem(
+                        $"Roles ({roles!.Count})",
+                        [new TextDisplayBuilder(roleString)],
+                        $"Top role: {roles[0].Name}".Truncate(100),
+                        false);
 
-            foreach (var activity in activities) AddActivityToContainer(container, activity);
-        }
+                if (activityComponents.Count > 0)
+                    collapsible.AddItem(
+                        $"Activities ({activityComponents.Count})",
+                        activityComponents,
+                        isExpanded: true);
+            });
 
         if (!string.IsNullOrEmpty(avatarUrl))
-            container.WithSeparator()
-                .WithActionRow(new ActionRowBuilder()
-                    .WithButton("View Avatar", style: ButtonStyle.Link, url: avatarUrl));
+        {
+            if (!hasCollapsible)
+                container.WithSeparator();
+            container.WithActionRow(new ActionRowBuilder()
+                .WithButton("View Avatar", style: ButtonStyle.Link, url: avatarUrl));
+        }
 
         return new ComponentBuilderV2(container).Build();
     }
 
-    private static void AddActivityToContainer(ContainerBuilder container, IActivity activity)
+    private static void AddActivityComponent(List<IMessageComponentBuilder> components, IActivity activity)
     {
         switch (activity)
         {
@@ -217,12 +229,15 @@ public static class UserUtils
                 var spotifyText =
                     $"**Listening to Spotify**\n{spotify.TrackTitle.AsMarkdownLink(spotify.TrackUrl)}\nby {string.Join(", ", spotify.Artists)}";
                 if (!string.IsNullOrWhiteSpace(spotify.AlbumArtUrl))
-                    container.WithSection(new SectionBuilder()
+                    components.Add(new SectionBuilder()
                         .AddComponent(new TextDisplayBuilder(spotifyText))
                         .WithAccessory(new ThumbnailBuilder
-                            { Media = new UnfurledMediaItemProperties { Url = spotify.AlbumArtUrl } }));
+                        {
+                            Media = new UnfurledMediaItemProperties { Url = spotify.AlbumArtUrl },
+                            Size = ThumbnailSize.Small
+                        }));
                 else
-                    container.WithTextDisplay(new TextDisplayBuilder(spotifyText));
+                    components.Add(new TextDisplayBuilder(spotifyText));
                 break;
 
             case RichGame richGame:
@@ -234,16 +249,19 @@ public static class UserUtils
 
                 var largeAssetUrl = richGame.LargeAsset?.GetImageUrl();
                 if (!string.IsNullOrWhiteSpace(largeAssetUrl))
-                    container.WithSection(new SectionBuilder()
+                    components.Add(new SectionBuilder()
                         .AddComponent(new TextDisplayBuilder(richGameText.ToString()))
                         .WithAccessory(new ThumbnailBuilder
-                            { Media = new UnfurledMediaItemProperties { Url = largeAssetUrl } }));
+                        {
+                            Media = new UnfurledMediaItemProperties { Url = largeAssetUrl },
+                            Size = ThumbnailSize.Small
+                        }));
                 else
-                    container.WithTextDisplay(new TextDisplayBuilder(richGameText.ToString()));
+                    components.Add(new TextDisplayBuilder(richGameText.ToString()));
                 break;
 
             case StreamingGame streamingGame:
-                container.WithSection(new SectionBuilder()
+                components.Add(new SectionBuilder()
                     .AddComponent(
                         new TextDisplayBuilder($"**Streaming on {streamingGame.Details}**\n{streamingGame.Name}"))
                     .WithAccessory(new ButtonBuilder("Watch Stream", style: ButtonStyle.Link, url: streamingGame.Url)));
@@ -255,11 +273,11 @@ public static class UserUtils
                 if (!string.IsNullOrWhiteSpace(custom.State)) customStatusContent.Append(custom.State);
 
                 if (customStatusContent.Length > 0)
-                    container.WithTextDisplay(new TextDisplayBuilder($"**Custom Status:** {customStatusContent}"));
+                    components.Add(new TextDisplayBuilder($"**Custom Status:** {customStatusContent}"));
                 break;
 
             case Game game:
-                container.WithTextDisplay(new TextDisplayBuilder($"{game.Type} {game.Name}"));
+                components.Add(new TextDisplayBuilder($"{game.Type} {game.Name}"));
                 break;
         }
     }

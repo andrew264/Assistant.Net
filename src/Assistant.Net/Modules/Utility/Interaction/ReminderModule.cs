@@ -272,6 +272,60 @@ public class ReminderModule(ReminderService reminderService)
         }).ConfigureAwait(false);
     }
 
+    [ComponentInteraction(ReminderUiBuilder.IdListToggle + ":*:*", true)]
+    public async Task HandleListToggleAsync(int page, int reminderId)
+    {
+        await DeferAsync().ConfigureAwait(false);
+        var reminder = await reminderService.GetReminderAsync(Context.User.Id, reminderId).ConfigureAwait(false);
+
+        if (reminder == null)
+        {
+            await FollowupAsync("Reminder not found.", ephemeral: true).ConfigureAwait(false);
+            return;
+        }
+
+        var (success, _, _) = await reminderService.EditReminderAsync(
+            Context.User.Id, reminderId, isActive: !reminder.Schedule.IsActive).ConfigureAwait(false);
+
+        if (!success)
+        {
+            await FollowupAsync("Failed to update reminder status.", ephemeral: true).ConfigureAwait(false);
+            return;
+        }
+
+        var reminders = await reminderService.ListUserRemindersAsync(Context.User.Id).ConfigureAwait(false);
+        var components = ReminderUiBuilder.BuildReminderList(reminders, Context.User, page);
+        await ModifyOriginalResponseAsync(msg =>
+        {
+            msg.Components = components;
+            msg.Flags = MessageFlags.ComponentsV2;
+        }).ConfigureAwait(false);
+    }
+
+    [ComponentInteraction(ReminderUiBuilder.IdListDelete + ":*:*", true)]
+    public async Task HandleListDeleteAsync(int page, int reminderId)
+    {
+        await DeferAsync().ConfigureAwait(false);
+        var (success, found) =
+            await reminderService.DeleteReminderAsync(Context.User.Id, reminderId).ConfigureAwait(false);
+
+        if (!found || !success)
+        {
+            await FollowupAsync("Failed to delete the reminder. It may no longer exist.", ephemeral: true)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var reminders = await reminderService.ListUserRemindersAsync(Context.User.Id).ConfigureAwait(false);
+        var components = ReminderUiBuilder.BuildReminderList(reminders, Context.User, page);
+
+        await ModifyOriginalResponseAsync(msg =>
+        {
+            msg.Components = components;
+            msg.Flags = MessageFlags.ComponentsV2;
+        }).ConfigureAwait(false);
+    }
+
     [ComponentInteraction(ReminderUiBuilder.IdEditModal + ":*", true)]
     public async Task HandleEditModalPromptAsync(int reminderId)
     {

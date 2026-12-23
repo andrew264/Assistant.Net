@@ -93,7 +93,8 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
                 section.WithAccessory(new ThumbnailBuilder
                 {
                     Media = new UnfurledMediaItemProperties
-                        { Url = user.GetDisplayAvatarUrl() ?? user.GetDefaultAvatarUrl() }
+                        { Url = user.GetDisplayAvatarUrl() ?? user.GetDefaultAvatarUrl() },
+                    Size = ThumbnailSize.Small
                 });
             });
 
@@ -140,7 +141,8 @@ public class FunCommands : InteractionModuleBase<SocketInteractionContext>
                 section.WithAccessory(new ThumbnailBuilder
                 {
                     Media = new UnfurledMediaItemProperties
-                        { Url = user.GetGuildAvatarUrl() ?? user.GetDisplayAvatarUrl() }
+                        { Url = user.GetGuildAvatarUrl() ?? user.GetDisplayAvatarUrl() },
+                    Size = ThumbnailSize.Small
                 });
             });
 

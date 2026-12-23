@@ -7,6 +7,8 @@ namespace Assistant.Net.Utilities.Ui;
 public static class LoggingUiBuilder
 {
     public const string IdConfigOpen = "log:cfg:open";
+    public const string IdConfigToggle = "log:cfg:toggle";
+    public const string IdConfigClear = "log:cfg:clear";
 
     public static MessageComponent BuildDashboard(GuildLoggingSettings settings)
     {
@@ -29,7 +31,20 @@ public static class LoggingUiBuilder
                 .AddComponent(new TextDisplayBuilder($"### {emoji} {typeStr} Logging"))
                 .AddComponent(new TextDisplayBuilder(
                     $"**Status:** {statusEmoji} {statusText} | **Channel:** {channelText} | **Auto-Delete:** {delayText}"))
-                .WithAccessory(new ButtonBuilder(customId: $"{IdConfigOpen}:{typeStr}", emote: new Emoji("⚙️")));
+                .WithAccessory(new OverflowMenuBuilder()
+                    .WithGroup(group => group
+                        .WithLabel("Logging")
+                        .WithMenuActionItem("Configure", $"{IdConfigOpen}:{typeStr}",
+                            emote: new Emoji("⚙️"))
+                        .WithMenuActionItem(config.IsEnabled ? "Disable" : "Enable",
+                            $"{IdConfigToggle}:{typeStr}",
+                            emote: new Emoji(config.IsEnabled ? "⏸️" : "▶️"),
+                            isDisabled: !config.IsEnabled && !config.ChannelId.HasValue))
+                    .WithGroup(group => group
+                        .WithLabel("Danger Zone")
+                        .WithMenuActionItem("Clear Channel", $"{IdConfigClear}:{typeStr}",
+                            MenuActionItemStyle.Danger, emote: new Emoji("🗑️"),
+                            isDisabled: !config.ChannelId.HasValue)));
 
             container.WithSection(section);
             container.WithSeparator();

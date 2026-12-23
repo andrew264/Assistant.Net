@@ -19,6 +19,7 @@ public class GameStatsModule(
     : InteractionModuleBase<SocketInteractionContext>
 {
     private const int ResultsPerPage = 10;
+    private const int ExpandedLeaderboardCount = 3;
 
     [SlashCommand("leaderboard", "Shows the leaderboard for a game in this server.")]
     public async Task LeaderboardAsync(
@@ -43,18 +44,29 @@ public class GameStatsModule(
             }
 
             var container = new ContainerBuilder()
-                .WithAccentColor(Color.Gold)
-                .WithSection(section =>
+                .WithAccentColor(Color.Gold);
+
+            if (!string.IsNullOrEmpty(Context.Guild.IconUrl))
+                container.WithSection(section =>
                 {
                     section.AddComponent(
                         new TextDisplayBuilder($"# {gameName.CapitalizeFirstLetter()} Leaderboard"));
                     section.AddComponent(new TextDisplayBuilder($"Top players in {Context.Guild.Name}"));
                     section.WithAccessory(new ThumbnailBuilder
-                        { Media = new UnfurledMediaItemProperties { Url = Context.Guild.IconUrl } });
-                })
-                .WithSeparator();
+                    {
+                        Media = new UnfurledMediaItemProperties { Url = Context.Guild.IconUrl },
+                        Size = ThumbnailSize.Medium
+                    });
+                });
+            else
+                container
+                    .WithTextDisplay(new TextDisplayBuilder($"# {gameName.CapitalizeFirstLetter()} Leaderboard"))
+                    .WithTextDisplay(new TextDisplayBuilder($"Top players in {Context.Guild.Name}"));
 
-            for (var i = 0; i < leaderboardData.Count; i++)
+            container.WithSeparator();
+
+            var topCount = Math.Min(ExpandedLeaderboardCount, leaderboardData.Count);
+            for (var i = 0; i < topCount; i++)
             {
                 var entry = leaderboardData[i];
                 var user = await client.Rest.GetUserAsync(entry.UserId).ConfigureAwait(false);
@@ -68,15 +80,43 @@ public class GameStatsModule(
 
                 if (userAvatarUrl != null)
                     userSection.WithAccessory(new ThumbnailBuilder
-                        { Media = new UnfurledMediaItemProperties { Url = userAvatarUrl } });
+                    {
+                        Media = new UnfurledMediaItemProperties { Url = userAvatarUrl },
+                        Size = ThumbnailSize.Medium
+                    });
 
                 container.WithSection(userSection);
             }
 
-            container
-                .WithSeparator()
-                .WithTextDisplay(new TextDisplayBuilder(
-                    $"*Generated {DateTime.UtcNow.GetRelativeTime()}*"));
+            if (leaderboardData.Count > ExpandedLeaderboardCount)
+            {
+                var restBuilder = new StringBuilder();
+                for (var i = ExpandedLeaderboardCount; i < leaderboardData.Count; i++)
+                {
+                    var entry = leaderboardData[i];
+                    var user = await client.Rest.GetUserAsync(entry.UserId).ConfigureAwait(false);
+                    var userName = user?.ToString() ?? $"User ID: {entry.UserId}";
+                    restBuilder.AppendLine(
+                        $"**{i + 1}.** {userName} — Elo {entry.Record.Elo:F1} (W:{entry.Record.Wins} L:{entry.Record.Losses} T:{entry.Record.Ties})");
+                }
+
+                var rangeLabel = leaderboardData.Count == ExpandedLeaderboardCount + 1
+                    ? $"Rank #{leaderboardData.Count}"
+                    : $"Ranks #{ExpandedLeaderboardCount + 1}–#{leaderboardData.Count}";
+
+                container.WithCollapsible(collapsible => collapsible.AddItem(
+                    rangeLabel,
+                    [new TextDisplayBuilder(restBuilder.ToString().TrimEnd())],
+                    $"{leaderboardData.Count - ExpandedLeaderboardCount} more player(s)",
+                    false));
+            }
+            else
+            {
+                container.WithSeparator();
+            }
+
+            container.WithTextDisplay(new TextDisplayBuilder(
+                $"*Generated {DateTime.UtcNow.GetRelativeTime()}*"));
 
             var components = new ComponentBuilderV2().WithContainer(container).Build();
             await FollowupAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
@@ -121,7 +161,8 @@ public class GameStatsModule(
                     section.WithAccessory(new ThumbnailBuilder
                     {
                         Media = new UnfurledMediaItemProperties
-                            { Url = targetUser.GetDisplayAvatarUrl() ?? targetUser.GetDefaultAvatarUrl() }
+                            { Url = targetUser.GetDisplayAvatarUrl() ?? targetUser.GetDefaultAvatarUrl() },
+                        Size = ThumbnailSize.Medium
                     });
                 });
 
@@ -163,22 +204,30 @@ public class GameStatsModule(
 
                 if (knownGames.Count > 0)
                 {
-                    container.WithSeparator();
-                    hasStatsToShow = true;
-                }
-
-                foreach (var gStats in knownGames)
-                {
-                    var gName = GetGameDisplayName(gStats.GameType);
-                    var record = gStats.Record;
-                    var statsSummary =
-                        $"Elo: {record.Elo:F1} | W/L/T: {record.Wins}/{record.Losses}/{record.Ties} | Matches: {record.TotalMatches} ({record.WinRate:F1}%)";
-
-                    container.WithSection(section =>
+                    container.WithCollapsible(collapsible =>
                     {
-                        section.AddComponent(new TextDisplayBuilder($"**{gName.CapitalizeFirstLetter()}**"));
-                        section.AddComponent(new TextDisplayBuilder(statsSummary));
+                        foreach (var gStats in knownGames)
+                        {
+                            var gName = GetGameDisplayName(gStats.GameType);
+                            var record = gStats.Record;
+                            var statsText = new StringBuilder()
+                                .AppendLine($"**Elo:** {record.Elo:F1}")
+                                .AppendLine(
+                                    $"**Record:** {record.Wins} Wins / {record.Losses} Losses / {record.Ties} Ties")
+                                .AppendLine($"**Total Matches:** {record.TotalMatches}")
+                                .AppendLine($"**Win Rate:** {record.WinRate:F1}%")
+                                .ToString()
+                                .TrimEnd();
+
+                            collapsible.AddItem(
+                                $"{gName.CapitalizeFirstLetter()} — Elo {record.Elo:F1}".Truncate(100),
+                                [new TextDisplayBuilder(statsText)],
+                                $"W:{record.Wins} L:{record.Losses} T:{record.Ties} • {record.WinRate:F1}% win rate"
+                                    .Truncate(100),
+                                false);
+                        }
                     });
+                    hasStatsToShow = true;
                 }
             }
 
@@ -189,9 +238,10 @@ public class GameStatsModule(
                 return;
             }
 
-            container
-                .WithSeparator()
-                .WithTextDisplay(new TextDisplayBuilder($"*Stats as of {DateTime.UtcNow.GetRelativeTime()}*"));
+            if (gameType.HasValue)
+                container.WithSeparator();
+
+            container.WithTextDisplay(new TextDisplayBuilder($"*Stats as of {DateTime.UtcNow.GetRelativeTime()}*"));
 
             var components = new ComponentBuilderV2().WithContainer(container).Build();
             await FollowupAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);

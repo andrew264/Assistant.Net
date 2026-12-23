@@ -22,6 +22,7 @@ public class RedditModule(
     private const int MaxPosts = 5;
     private const string DefaultTimeFilter = "week";
     private const string GalleryDomain = "www.reddit.com/gallery";
+    private const int CollapsibleSelfTextThreshold = 250;
 
     private static readonly HashSet<string> VideoDomains =
         [with(StringComparer.OrdinalIgnoreCase), "redgifs.com", "v.redd.it", "imgur.com", "i.imgur.com"];
@@ -74,6 +75,7 @@ public class RedditModule(
 
         // --- Content Section ---
         container.WithSeparator();
+        var endsWithCollapsible = false;
         if (post.IsVideo)
         {
             container.WithTextDisplay(new TextDisplayBuilder("🎬 A video link will be sent in a separate message."));
@@ -94,15 +96,37 @@ public class RedditModule(
         else
         {
             if (!string.IsNullOrWhiteSpace(post.Submission.SelfText))
-                container.WithTextDisplay(
-                    new TextDisplayBuilder(post.Submission.SelfText.Truncate(1024)));
+            {
+                var rawSelfText = post.Submission.SelfText;
+                var selfText = rawSelfText.Truncate(1024);
+                if (selfText.Length > CollapsibleSelfTextThreshold)
+                {
+                    var lengthLabel = rawSelfText.Length > 1024
+                        ? $"{rawSelfText.Length:N0} characters (excerpt)"
+                        : $"{rawSelfText.Length:N0} characters";
+                    container.WithCollapsible(collapsible => collapsible.AddItem(
+                        "📖 Read post text",
+                        [new TextDisplayBuilder(selfText)],
+                        lengthLabel,
+                        false));
+                    endsWithCollapsible = true;
+                }
+                else
+                {
+                    container.WithTextDisplay(new TextDisplayBuilder(selfText));
+                }
+            }
 
             if (!string.IsNullOrWhiteSpace(post.ContentUrl) && !post.ContentUrl.Contains("www.reddit.com"))
+            {
                 container.WithTextDisplay(new TextDisplayBuilder($"🔗 {post.ContentUrl}"));
+                endsWithCollapsible = false;
+            }
         }
 
         // --- Stats & Footer Section ---
-        container.WithSeparator();
+        if (!endsWithCollapsible)
+            container.WithSeparator();
         container.WithTextDisplay(new TextDisplayBuilder(
             $"👍 {post.Submission.Score:N0}  •  💬 {post.Submission.NumComments:N0}  •  {post.Submission.CreatedDateTime.GetRelativeTime()}"));
 

@@ -456,6 +456,7 @@ public class StarboardService(
 
     private static MessageComponent BuildStarboardComponents(IMessage originalMessage, int starCount, string starEmoji)
     {
+        var hasLongContent = originalMessage.Content?.Length > 150;
         var container = new ContainerBuilder();
         container.WithSection(section =>
         {
@@ -467,7 +468,8 @@ public class StarboardService(
                 Media = new UnfurledMediaItemProperties
                 {
                     Url = originalMessage.Author.GetDisplayAvatarUrl() ?? originalMessage.Author.GetDefaultAvatarUrl()
-                }
+                },
+                Size = hasLongContent ? ThumbnailSize.Medium : ThumbnailSize.Small
             });
         });
 

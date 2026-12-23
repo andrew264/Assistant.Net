@@ -2,12 +2,14 @@ using System.Globalization;
 using Assistant.Net.Services.Music.Logic;
 using Discord;
 using Lavalink4NET.Filters;
+using Lavalink4NET.Players;
 
 namespace Assistant.Net.Utilities.Filters;
 
 public static class FilterUiBuilder
 {
     public const string NavMenuId = "filters:nav";
+    public const string ResetAllId = "filters:all:reset";
     public const string EqBassPrefix = "filters:eq:bass";
     public const string EqTreblePrefix = "filters:eq:treble";
     public const string EqResetId = "filters:eq:reset";
@@ -41,40 +43,65 @@ public static class FilterUiBuilder
         };
     }
 
-    private static ActionRowBuilder CreateNavigationRow(ulong requesterId, string currentView) =>
-        new ActionRowBuilder()
-            .WithComponents([
-                new SelectMenuBuilder()
-                    .WithType(ComponentType.SelectMenu)
-                    .WithCustomId($"{NavMenuId}:{requesterId}")
-                    .WithPlaceholder("Select Audio Category")
-                    .WithOptions([
-                        new SelectMenuOptionBuilder()
-                            .WithLabel("Equalizer")
-                            .WithDescription("Bass and Treble adjustments")
-                            .WithValue("view_eq")
-                            .WithEmote(Emoji.Parse("🎚️"))
-                            .WithDefault(currentView == "view_eq"),
-                        new SelectMenuOptionBuilder()
-                            .WithLabel("Timescale")
-                            .WithDescription("Speed, Pitch, and Rate control")
-                            .WithValue("view_ts")
-                            .WithEmote(Emoji.Parse("⏱️"))
-                            .WithDefault(currentView == "view_ts"),
-                        new SelectMenuOptionBuilder()
-                            .WithLabel("Effects")
-                            .WithDescription("Filters like Nightcore, Vaporwave, 8D")
-                            .WithValue("view_fx")
-                            .WithEmote(Emoji.Parse("✨"))
-                            .WithDefault(currentView == "view_fx"),
-                        new SelectMenuOptionBuilder()
-                            .WithLabel("Wobble")
-                            .WithDescription("Pitch, Rate, and Depth control")
-                            .WithValue("view_wb")
-                            .WithEmote(Emoji.Parse("〰️"))
-                            .WithDefault(currentView == "view_wb")
-                    ])
-            ]);
+    private static SectionBuilder CreateHeaderSection(CustomPlayer player, ulong requesterId, string currentView)
+    {
+        var categoryLabel = currentView switch
+        {
+            "view_ts" => "Timescale",
+            "view_fx" => "Effects",
+            "view_wb" => "Wobble",
+            _ => "Equalizer"
+        };
+
+        var hasActiveFilters = HasActiveFilters(player.Filters);
+
+        return new SectionBuilder()
+            .AddComponent(new TextDisplayBuilder($"### Filters — {categoryLabel}"))
+            .WithAccessory(new OverflowMenuBuilder()
+                .WithGroup(group => group
+                    .WithLabel("Switch View")
+                    .WithMenuActionItem("Equalizer", $"{NavMenuId}:view_eq:{requesterId}",
+                        description: "Bass and Treble adjustments", emote: Emoji.Parse("🎚️"),
+                        isDisabled: currentView == "view_eq")
+                    .WithMenuActionItem("Timescale", $"{NavMenuId}:view_ts:{requesterId}",
+                        description: "Speed, Pitch, and Rate control", emote: Emoji.Parse("⏱️"),
+                        isDisabled: currentView == "view_ts")
+                    .WithMenuActionItem("Effects", $"{NavMenuId}:view_fx:{requesterId}",
+                        description: "Nightcore, Vaporwave, and 8D", emote: Emoji.Parse("✨"),
+                        isDisabled: currentView == "view_fx")
+                    .WithMenuActionItem("Wobble", $"{NavMenuId}:view_wb:{requesterId}",
+                        description: "Pitch, Rate, and Depth control", emote: Emoji.Parse("〰️"),
+                        isDisabled: currentView == "view_wb"))
+                .WithGroup(group => group
+                    .WithLabel("Actions")
+                    .WithMenuActionItem("Reset All Filters", $"{ResetAllId}:{currentView}:{requesterId}",
+                        MenuActionItemStyle.Danger, emote: Emoji.Parse("🗑️"),
+                        isDisabled: !hasActiveFilters)));
+    }
+
+    private static bool HasActiveFilters(IPlayerFilters filters)
+    {
+        var eq = filters.Equalizer?.Equalizer;
+        if (eq is not null)
+            for (var i = 0; i < Equalizer.Bands; i++)
+                if (Math.Abs(eq[i]) > 0.01f)
+                    return true;
+
+        var ts = filters.Timescale;
+        if (ts is not null &&
+            (Math.Abs(ts.Speed.GetValueOrDefault(1.0f) - 1.0f) > 0.01f ||
+             Math.Abs(ts.Pitch.GetValueOrDefault(1.0f) - 1.0f) > 0.01f ||
+             Math.Abs(ts.Rate.GetValueOrDefault(1.0f) - 1.0f) > 0.01f))
+            return true;
+
+        if (filters.Tremolo is { } tremolo && tremolo.Depth.GetValueOrDefault(0.0f) > 0.01f)
+            return true;
+
+        if (filters.Rotation is { } rotation && Math.Abs(rotation.Frequency.GetValueOrDefault(0.0f)) > 0.01f)
+            return true;
+
+        return filters.GetFilter<WobbleFilterOptions>() is { IsDefault: false };
+    }
 
     private static MessageComponent BuildEqualizerView(CustomPlayer player, ulong requesterId)
     {
@@ -83,8 +110,7 @@ public static class FilterUiBuilder
         var trebleLevel = DetermineCurrentTrebleLevel(currentEq);
         var container = new ContainerBuilder();
 
-        container.WithTextDisplay(new TextDisplayBuilder("Filters"));
-        container.WithActionRow(CreateNavigationRow(requesterId, "view_eq"));
+        container.WithSection(CreateHeaderSection(player, requesterId, "view_eq"));
         container.WithSeparator();
 
         container.WithTextDisplay(new TextDisplayBuilder($"🔊 Bass Boost: **{bassLevel}**"));
@@ -132,8 +158,7 @@ public static class FilterUiBuilder
 
         var container = new ContainerBuilder();
 
-        container.WithTextDisplay(new TextDisplayBuilder("Filters"));
-        container.WithActionRow(CreateNavigationRow(requesterId, "view_ts"));
+        container.WithSection(CreateHeaderSection(player, requesterId, "view_ts"));
         container.WithSeparator();
 
         container.WithTextDisplay(
@@ -192,8 +217,7 @@ public static class FilterUiBuilder
         var (pitch, rate, depth) = FilterOperations.GetWobbleSettings(player.Filters);
         var container = new ContainerBuilder();
 
-        container.WithTextDisplay(new TextDisplayBuilder("Filters"));
-        container.WithActionRow(CreateNavigationRow(requesterId, "view_wb"));
+        container.WithSection(CreateHeaderSection(player, requesterId, "view_wb"));
         container.WithSeparator();
 
         container.WithTextDisplay(
@@ -257,8 +281,7 @@ public static class FilterUiBuilder
 
         var container = new ContainerBuilder();
 
-        container.WithTextDisplay(new TextDisplayBuilder("Filters"));
-        container.WithActionRow(CreateNavigationRow(requesterId, "view_fx"));
+        container.WithSection(CreateHeaderSection(player, requesterId, "view_fx"));
         container.WithSeparator();
 
         var activeEffects = new List<string>();

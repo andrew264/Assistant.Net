@@ -5,7 +5,8 @@ namespace Assistant.Net.Utilities.Ui;
 
 public static class ReminderUiBuilder
 {
-    private const int ItemsPerPage = 5;
+    private const int ItemsPerPage = 4;
+    private const int MaxListMessageLength = 600;
 
     public const string IdManage = "remind:manage";
     public const string IdPage = "remind:page";
@@ -13,6 +14,8 @@ public static class ReminderUiBuilder
     public const string IdEditModal = "remind:edit_modal";
     public const string IdToggle = "remind:toggle";
     public const string IdDelete = "remind:delete";
+    public const string IdListToggle = "remind:list_toggle";
+    public const string IdListDelete = "remind:list_delete";
 
     public static MessageComponent BuildReminderList(List<ReminderEntity> reminders, IUser user, int currentPage)
     {
@@ -27,7 +30,8 @@ public static class ReminderUiBuilder
                 .WithAccessory(new ThumbnailBuilder
                 {
                     Media = new UnfurledMediaItemProperties
-                        { Url = user.GetDisplayAvatarUrl() ?? user.GetDefaultAvatarUrl() }
+                        { Url = user.GetDisplayAvatarUrl() ?? user.GetDefaultAvatarUrl() },
+                    Size = ThumbnailSize.Small
                 })
             )
             .WithSeparator();
@@ -39,25 +43,60 @@ public static class ReminderUiBuilder
         }
 
         var items = reminders.Skip((currentPage - 1) * ItemsPerPage).Take(ItemsPerPage).ToList();
+        var now = DateTime.UtcNow;
 
-        foreach (var r in items)
+        container.WithCollapsible(collapsible =>
         {
-            var title = string.IsNullOrWhiteSpace(r.Title) ? $"Reminder `{r.Id}`" : $"**{r.Title}** (`{r.Id}`)";
-            var status = r.Schedule.IsActive ? "Active" : "Paused";
-            var time = r.Schedule.TriggerTime > DateTime.UtcNow
-                ? r.Schedule.TriggerTime.GetRelativeTime()
-                : "Past Due / Pending";
-            var msg = r.Message.Truncate(60);
+            foreach (var r in items)
+            {
+                var labelTitle = string.IsNullOrWhiteSpace(r.Title)
+                    ? $"Reminder #{r.Id}"
+                    : $"{r.Title} (#{r.Id})";
+                var status = r.Schedule.IsActive ? "Active" : "Paused";
+                var label = $"{labelTitle} | {status}".Truncate(100);
 
-            var section = new SectionBuilder()
-                .AddComponent(new TextDisplayBuilder($"{title} | {status}"))
-                .AddComponent(new TextDisplayBuilder($"> {msg}"))
-                .AddComponent(new TextDisplayBuilder($"⏰ {time}"))
-                .WithAccessory(new ButtonBuilder("Manage", $"{IdManage}:{r.Id}", ButtonStyle.Secondary));
+                var plainTime = FormatPlainRelativeTime(r.Schedule.TriggerTime, now);
+                var singleLineMessage = r.Message.ReplaceLineEndings(" ").Trim();
+                var description = $"{plainTime} • {singleLineMessage}".Truncate(100);
 
-            container.WithSection(section);
-            container.WithSeparator();
-        }
+                var target = r.IsDm
+                    ? r.TargetUserId == r.CreatorId ? "DM to Self" : $"DM to <@{r.TargetUserId}>"
+                    : $"Channel <#{r.ChannelId}>";
+                var repeats = r.Schedule.Recurrence ?? "None";
+                var nextTrigger = r.Schedule.TriggerTime > now
+                    ? $"{r.Schedule.TriggerTime.GetLongDateTime()} ({r.Schedule.TriggerTime.GetRelativeTime()})"
+                    : $"{r.Schedule.TriggerTime.GetLongDateTime()} (Overdue/Pending)";
+
+                var messagePreview = r.Message.Truncate(MaxListMessageLength);
+                var details =
+                    $"> {messagePreview}\n**Next:** {nextTrigger}\n**Target:** {target} | **Repeats:** {repeats}";
+
+                var toggleLabel = r.Schedule.IsActive ? "Pause" : "Resume";
+                var toggleEmoji = new Emoji(r.Schedule.IsActive ? "⏸️" : "▶️");
+
+                collapsible.AddItem(
+                    label,
+                    [
+                        new TextDisplayBuilder(details),
+                        new ActionRowBuilder()
+                            .WithOverflowMenu(menu => menu
+                                .WithGroup(group => group
+                                    .WithLabel("Quick Actions")
+                                    .WithMenuActionItem("View Details", $"{IdManage}:{r.Id}",
+                                        emote: new Emoji("🔍"))
+                                    .WithMenuActionItem("Edit Details", $"{IdEditModal}:{r.Id}",
+                                        emote: new Emoji("📝"))
+                                    .WithMenuActionItem(toggleLabel, $"{IdListToggle}:{currentPage}:{r.Id}",
+                                        emote: toggleEmoji))
+                                .WithGroup(group => group
+                                    .WithLabel("Danger Zone")
+                                    .WithMenuActionItem("Delete", $"{IdListDelete}:{currentPage}:{r.Id}",
+                                        MenuActionItemStyle.Danger, emote: new Emoji("🗑️"))))
+                    ],
+                    description,
+                    false);
+            }
+        });
 
         container.WithTextDisplay(new TextDisplayBuilder($"Page {currentPage} of {totalPages}"));
 
@@ -113,5 +152,15 @@ public static class ReminderUiBuilder
         );
 
         return new ComponentBuilderV2().WithContainer(container).Build();
+    }
+
+    private static string FormatPlainRelativeTime(DateTime triggerTimeUtc, DateTime nowUtc)
+    {
+        var remaining = triggerTimeUtc - nowUtc;
+        if (remaining <= TimeSpan.Zero) return "Past due";
+        if (remaining.TotalDays >= 1) return $"In {(int)remaining.TotalDays}d {remaining.Hours}h";
+        if (remaining.TotalHours >= 1) return $"In {(int)remaining.TotalHours}h {remaining.Minutes}m";
+        if (remaining.TotalMinutes >= 1) return $"In {(int)remaining.TotalMinutes}m";
+        return $"In {Math.Max(1, (int)remaining.TotalSeconds)}s";
     }
 }

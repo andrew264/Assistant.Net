@@ -1,5 +1,6 @@
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
+RUN dotnet nuget add source https://baget.discordnet.dev/v3/index.json -n Discord.Net-Baget
 COPY src/Assistant.Net/Assistant.Net.csproj ./
 RUN dotnet restore -p:SelfContained=false -p:PublishSingleFile=false
 COPY src/Assistant.Net/ ./

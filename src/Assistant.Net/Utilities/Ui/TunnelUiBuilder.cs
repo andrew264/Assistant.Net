@@ -124,13 +124,13 @@ public static class TunnelUiBuilder
                 $"**Status:** {(tunnel.IsEnabled ? "Active" : "Paused")}\n" +
                 $"**Sync Bot Messages:** {(tunnel.SyncBotMessages ? "Enabled" : "Disabled")}\n" +
                 $"**Origin Tags:** {originTagStatus}\n" +
-                $"**Created:** {tunnel.CreatedAt.GetRelativeTime()} by <@{tunnel.CreatedByUserId}>"))
-            .WithSeparator();
+                $"**Created:** {tunnel.CreatedAt.GetRelativeTime()} by <@{tunnel.CreatedByUserId}>"));
 
         var endpointsSb = new StringBuilder();
-        endpointsSb.AppendLine($"**Connected Channels ({tunnel.Endpoints.Count}):**");
+        var activeEndpoints = 0;
         foreach (var ep in tunnel.Endpoints.OrderBy(e => e.JoinedAt))
         {
+            if (ep.IsEnabled) activeEndpoints++;
             var label = ResolveEndpointLabel(ep, client, currentGuildId);
             var mode = TunnelConfigService.FormatMode(ep.Mode);
             var state = ep.IsEnabled
@@ -142,8 +142,14 @@ public static class TunnelUiBuilder
             endpointsSb.AppendLine($"- {label} — {mode} | {state}{marker}");
         }
 
-        container.WithTextDisplay(new TextDisplayBuilder(endpointsSb.ToString().TrimEnd()));
-        container.WithSeparator();
+        if (endpointsSb.Length > 0)
+            container.WithCollapsible(collapsible => collapsible.AddItem(
+                $"Connected Channels ({tunnel.Endpoints.Count})",
+                [new TextDisplayBuilder(endpointsSb.ToString().TrimEnd())],
+                $"{activeEndpoints} active • {tunnel.Endpoints.Count - activeEndpoints} paused",
+                tunnel.Endpoints.Count <= 3));
+        else
+            container.WithSeparator();
 
         if (confirmDelete)
         {
@@ -175,42 +181,50 @@ public static class TunnelUiBuilder
                     .WithOptions(epOptions)));
         }
 
+        var actionRow = new ActionRowBuilder();
         if (selectedEndpoint != null)
         {
             var chName = ResolveShortChannelName(selectedEndpoint, client).Truncate(20);
-            container.WithActionRow(new ActionRowBuilder()
+            actionRow
                 .WithButton(
                     selectedEndpoint.IsEnabled ? $"Pause #{chName}" : $"Resume #{chName}",
                     $"{IdEndpointToggle}:{tunnel.Id}:{selectedEndpoint.ChannelId}",
                     selectedEndpoint.IsEnabled ? ButtonStyle.Secondary : ButtonStyle.Success)
                 .WithButton(
                     $"Mode: {TunnelConfigService.FormatMode(selectedEndpoint.Mode)}",
-                    $"{IdEndpointMode}:{tunnel.Id}:{selectedEndpoint.ChannelId}")
-                .WithButton(
-                    "Leave Tunnel",
-                    $"{IdEndpointLeave}:{tunnel.Id}:{selectedEndpoint.ChannelId}",
-                    ButtonStyle.Danger));
+                    $"{IdEndpointMode}:{tunnel.Id}:{selectedEndpoint.ChannelId}");
         }
 
-        container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Generate Invite", $"{IdGenerateInvite}:{tunnel.Id}")
-            .WithButton("Rename", $"{IdRenameOpen}:{tunnel.Id}", ButtonStyle.Secondary)
-            .WithButton(
-                tunnel.IsEnabled ? "Pause Tunnel" : "Resume Tunnel",
-                $"{IdToggleEnabled}:{tunnel.Id}",
-                tunnel.IsEnabled ? ButtonStyle.Secondary : ButtonStyle.Success)
-            .WithButton(
-                tunnel.SyncBotMessages ? "Disable Bot Sync" : "Enable Bot Sync",
-                $"{IdToggleBots}:{tunnel.Id}",
-                ButtonStyle.Secondary));
+        actionRow
+            .WithButton("Back to List", IdBack, ButtonStyle.Secondary)
+            .WithOverflowMenu(menu =>
+            {
+                menu.WithGroup(group => group
+                    .WithLabel("Tunnel")
+                    .WithMenuActionItem("Generate Invite", $"{IdGenerateInvite}:{tunnel.Id}",
+                        emote: new Emoji("🔗"))
+                    .WithMenuActionItem("Rename", $"{IdRenameOpen}:{tunnel.Id}", emote: new Emoji("✏️"))
+                    .WithMenuActionItem(tunnel.IsEnabled ? "Pause Tunnel" : "Resume Tunnel",
+                        $"{IdToggleEnabled}:{tunnel.Id}",
+                        emote: new Emoji(tunnel.IsEnabled ? "⏸️" : "▶️"))
+                    .WithMenuActionItem(tunnel.SyncBotMessages ? "Disable Bot Sync" : "Enable Bot Sync",
+                        $"{IdToggleBots}:{tunnel.Id}", emote: new Emoji("🤖")));
 
-        var navRow = new ActionRowBuilder()
-            .WithButton("Back to List", IdBack, ButtonStyle.Secondary);
+                if (selectedEndpoint != null || canCloseTunnel)
+                    menu.WithGroup(group =>
+                    {
+                        group.WithLabel("Danger Zone");
+                        if (selectedEndpoint != null)
+                            group.WithMenuActionItem("Leave Tunnel",
+                                $"{IdEndpointLeave}:{tunnel.Id}:{selectedEndpoint.ChannelId}",
+                                MenuActionItemStyle.Danger, emote: new Emoji("🚪"));
+                        if (canCloseTunnel)
+                            group.WithMenuActionItem("Close Tunnel", $"{IdDeleteAsk}:{tunnel.Id}",
+                                MenuActionItemStyle.Danger, emote: new Emoji("🗑️"));
+                    });
+            });
 
-        if (canCloseTunnel)
-            navRow.WithButton("Close Tunnel", $"{IdDeleteAsk}:{tunnel.Id}", ButtonStyle.Danger);
-
-        container.WithActionRow(navRow);
+        container.WithActionRow(actionRow);
 
         return new ComponentBuilderV2().WithContainer(container).Build();
     }

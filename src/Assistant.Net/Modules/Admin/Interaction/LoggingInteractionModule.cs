@@ -48,6 +48,51 @@ public class LoggingInteractionModule(LoggingConfigService configService)
         await RespondWithModalAsync($"log:modal:cfg:{typeStr}", modal).ConfigureAwait(false);
     }
 
+    [ComponentInteraction(LoggingUiBuilder.IdConfigToggle + ":*")]
+    [RequireUserPermission(GuildPermission.Administrator)]
+    public async Task HandleConfigToggleButton(string typeStr)
+    {
+        if (!Enum.TryParse<LogType>(typeStr, out var logType)) return;
+
+        var config = await configService.GetLogConfigAsync(Context.Guild.Id, logType).ConfigureAwait(false);
+        if (!config.IsEnabled && !config.ChannelId.HasValue)
+        {
+            await RespondAsync("⚠️ Select a log channel in Configure before enabling this module.", ephemeral: true)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await DeferAsync().ConfigureAwait(false);
+
+        var updatedConfig = new LogChannelConfig
+        {
+            IsEnabled = !config.IsEnabled,
+            ChannelId = config.ChannelId,
+            DeleteDelayMs = config.DeleteDelayMs
+        };
+        await configService.UpdateLogConfigAsync(Context.Guild.Id, logType, updatedConfig).ConfigureAwait(false);
+        await RefreshDashboardAsync().ConfigureAwait(false);
+    }
+
+    [ComponentInteraction(LoggingUiBuilder.IdConfigClear + ":*")]
+    [RequireUserPermission(GuildPermission.Administrator)]
+    public async Task HandleConfigClearButton(string typeStr)
+    {
+        if (!Enum.TryParse<LogType>(typeStr, out var logType)) return;
+
+        await DeferAsync().ConfigureAwait(false);
+
+        var config = await configService.GetLogConfigAsync(Context.Guild.Id, logType).ConfigureAwait(false);
+        var updatedConfig = new LogChannelConfig
+        {
+            IsEnabled = false,
+            ChannelId = null,
+            DeleteDelayMs = config.DeleteDelayMs
+        };
+        await configService.UpdateLogConfigAsync(Context.Guild.Id, logType, updatedConfig).ConfigureAwait(false);
+        await RefreshDashboardAsync().ConfigureAwait(false);
+    }
+
     [ModalInteraction("log:modal:cfg:*")]
     [RequireUserPermission(GuildPermission.Administrator)]
     public async Task HandleConfigModalSubmit(string typeStr, LoggingSettingsModal modal)
@@ -101,7 +146,11 @@ public class LoggingInteractionModule(LoggingConfigService configService)
         };
         await configService.UpdateLogConfigAsync(Context.Guild.Id, logType, updatedConfig).ConfigureAwait(false);
 
-        // Refresh the dashboard message
+        await RefreshDashboardAsync().ConfigureAwait(false);
+    }
+
+    private async Task RefreshDashboardAsync()
+    {
         var allConfigs = await configService.GetAllLogConfigsAsync(Context.Guild.Id).ConfigureAwait(false);
         var components = LoggingUiBuilder.BuildDashboard(allConfigs);
 

@@ -65,7 +65,8 @@ public class InfoModule(
                 section.WithAccessory(new ThumbnailBuilder
                 {
                     Media = new UnfurledMediaItemProperties
-                        { Url = currentUser.GetDisplayAvatarUrl() ?? currentUser.GetDefaultAvatarUrl() }
+                        { Url = currentUser.GetDisplayAvatarUrl() ?? currentUser.GetDefaultAvatarUrl() },
+                    Size = ThumbnailSize.Medium
                 });
             })
             .WithSeparator()
@@ -84,16 +85,19 @@ public class InfoModule(
                 $"**Uptime:** {ProcessStartTimeOffset.GetRelativeTime()}\n" +
                 $"**Memory Usage:** {process.WorkingSet64.ToHumanSize()}\n" +
                 $"**Threads:** {process.Threads.Count}"))
-            .WithSeparator()
-            .WithTextDisplay(new TextDisplayBuilder("### 📦 Application Info"))
-            .WithTextDisplay(new TextDisplayBuilder(
-                $"**App Version:** v{appVersion}\n" +
-                $"**Discord.Net:** v{discordNetVersion}\n" +
-                $"**Lavalink4NET:** v{lavalinkVersion}\n" +
-                $"**Npgsql:** v{npgsqlVersion}\n" +
-                $"**.NET Version:** {RuntimeInformation.FrameworkDescription}\n" +
-                $"**Operating System:** {RuntimeInformation.OSDescription}"))
-            .WithSeparator()
+            .WithCollapsible(collapsible => collapsible.AddItem(
+                "📦 Application Info",
+                [
+                    new TextDisplayBuilder(
+                        $"**App Version:** v{appVersion}\n" +
+                        $"**Discord.Net:** v{discordNetVersion}\n" +
+                        $"**Lavalink4NET:** v{lavalinkVersion}\n" +
+                        $"**Npgsql:** v{npgsqlVersion}\n" +
+                        $"**.NET Version:** {RuntimeInformation.FrameworkDescription}\n" +
+                        $"**Operating System:** {RuntimeInformation.OSDescription}")
+                ],
+                $"v{appVersion} • {RuntimeInformation.FrameworkDescription}".Truncate(100),
+                false))
             .WithTextDisplay(
                 new TextDisplayBuilder($"*Generated at {TimestampTag.FromDateTime(DateTime.UtcNow)}*"));
 
@@ -156,16 +160,20 @@ public class InfoModule(
         var totalBots = guild.Users.Count(u => u.IsBot);
 
         var container = new ContainerBuilder();
+        var hasDescription = !string.IsNullOrWhiteSpace(guild.Description);
 
         var headerSection = new SectionBuilder()
             .AddComponent(new TextDisplayBuilder($"## {guild.Name}"));
 
-        if (!string.IsNullOrWhiteSpace(guild.Description))
+        if (hasDescription)
             headerSection.AddComponent(new TextDisplayBuilder(guild.Description));
 
         if (!string.IsNullOrEmpty(guild.IconUrl))
             headerSection.WithAccessory(new ThumbnailBuilder
-                { Media = new UnfurledMediaItemProperties { Url = guild.IconUrl } });
+            {
+                Media = new UnfurledMediaItemProperties { Url = guild.IconUrl },
+                Size = hasDescription ? ThumbnailSize.Medium : ThumbnailSize.Small
+            });
 
         container.WithSection(headerSection);
 
@@ -184,20 +192,29 @@ public class InfoModule(
             $"**Text Channels:** {guild.TextChannels.Count}\n" +
             $"**Voice Channels:** {guild.VoiceChannels.Count}"));
 
-        container.WithSeparator();
-        container.WithTextDisplay(new TextDisplayBuilder("### 🎨 Assets & Roles"));
-        container.WithTextDisplay(new TextDisplayBuilder(
-            $"**Roles:** {guild.Roles.Count}\n" +
-            $"**Emojis:** {guild.Emotes.Count}"));
-
-        if (guild.PremiumSubscriptionCount > 0)
+        container.WithCollapsible(collapsible =>
         {
-            container.WithSeparator();
-            container.WithTextDisplay(new TextDisplayBuilder("### ✨ Boosts"));
-            container.WithTextDisplay(new TextDisplayBuilder(
-                $"**Boost Tier:** {guild.PremiumTier}\n" +
-                $"**Boosts:** {guild.PremiumSubscriptionCount}"));
-        }
+            collapsible.AddItem(
+                "🎨 Assets & Roles",
+                [
+                    new TextDisplayBuilder(
+                        $"**Roles:** {guild.Roles.Count}\n" +
+                        $"**Emojis:** {guild.Emotes.Count}")
+                ],
+                $"{guild.Roles.Count} roles • {guild.Emotes.Count} emojis".Truncate(100),
+                false);
+
+            if (guild.PremiumSubscriptionCount > 0)
+                collapsible.AddItem(
+                    "✨ Boosts",
+                    [
+                        new TextDisplayBuilder(
+                            $"**Boost Tier:** {guild.PremiumTier}\n" +
+                            $"**Boosts:** {guild.PremiumSubscriptionCount}")
+                    ],
+                    $"{guild.PremiumTier} • {guild.PremiumSubscriptionCount} boosts".Truncate(100),
+                    false);
+        });
 
         var components = new ComponentBuilderV2().WithContainer(container).Build();
         await FollowupAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);

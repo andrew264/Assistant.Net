@@ -16,6 +16,8 @@ public static class MusicUiFactory
     private const string LyricsPageButtonPrefix = "lyrics_page";
     private const int QueueItemsPerPage = 10;
     private const int WrappedItemsPerPage = 5;
+    private const int WrappedExpandedCount = 3;
+    private const int UpNextPreviewCount = 5;
 
     internal static MessageComponent? BuildSearchResults(
         IReadOnlyList<LavalinkTrack> tracks, string originalQuery, ulong requesterId, string selectionPrompt,
@@ -76,7 +78,8 @@ public static class MusicUiFactory
                     .AddComponent(new TextDisplayBuilder(title))
                     .WithAccessory(new ThumbnailBuilder
                     {
-                        Media = new UnfurledMediaItemProperties { Url = player.CurrentTrack.ArtworkUri.ToString() }
+                        Media = new UnfurledMediaItemProperties { Url = player.CurrentTrack.ArtworkUri.ToString() },
+                        Size = ThumbnailSize.Small
                     }));
             else
                 container.WithTextDisplay(new TextDisplayBuilder(title));
@@ -153,7 +156,7 @@ public static class MusicUiFactory
             container.WithTextDisplay(new TextDisplayBuilder($"Queue is empty • {loopStatus}"));
         }
 
-        return (new ComponentBuilderV2(container).Build(), null);
+        return (new ComponentBuilderV2().WithContainer(container).Build(), null);
     }
 
     public static MessageComponent BuildNowPlayingDisplay(CustomPlayer player, ulong guildId, int maxVolumePercent)
@@ -172,7 +175,8 @@ public static class MusicUiFactory
                     .AddComponent(new TextDisplayBuilder(titleAndAuthor))
                     .WithAccessory(new ThumbnailBuilder
                     {
-                        Media = new UnfurledMediaItemProperties { Url = currentTrack.ArtworkUri.ToString() }
+                        Media = new UnfurledMediaItemProperties { Url = currentTrack.ArtworkUri.ToString() },
+                        Size = ThumbnailSize.Medium
                     }));
             else
                 container.WithTextDisplay(new TextDisplayBuilder(titleAndAuthor));
@@ -203,7 +207,6 @@ public static class MusicUiFactory
         var controlsDisabled = currentTrack == null;
         var currentVolumePercent = (int)(player.Volume * 100);
 
-        // --- Row 1: Stop | Prev | Pause | Skip | Loop ---
         var loopEmoji = player.RepeatMode switch
         {
             TrackRepeatMode.Track => Emoji.Parse("🔂"),
@@ -211,56 +214,97 @@ public static class MusicUiFactory
             _ => Emoji.Parse("➡️")
         };
 
-        var row1 = new ActionRowBuilder().WithComponents([
-            new ButtonBuilder(null, $"{NpCustomIdPrefix}:{guildId}:stop", ButtonStyle.Danger)
-                .WithEmote(Emoji.Parse("⏹️"))
-                .WithDisabled(controlsDisabled),
-            new ButtonBuilder(null, $"{NpCustomIdPrefix}:{guildId}:prev_restart")
-                .WithEmote(Emoji.Parse("⏮️"))
-                .WithDisabled(controlsDisabled),
-            new ButtonBuilder(null, $"{NpCustomIdPrefix}:{guildId}:pause_resume",
-                    player.State == PlayerState.Paused ? ButtonStyle.Success : ButtonStyle.Primary)
-                .WithEmote(player.State == PlayerState.Paused ? Emoji.Parse("▶️") : Emoji.Parse("⏸️"))
-                .WithDisabled(controlsDisabled),
-            new ButtonBuilder(null, $"{NpCustomIdPrefix}:{guildId}:skip")
-                .WithEmote(Emoji.Parse("⏭️"))
-                .WithDisabled(controlsDisabled),
-            new ButtonBuilder(null, $"{NpCustomIdPrefix}:{guildId}:loop", ButtonStyle.Secondary)
-                .WithEmote(loopEmoji)
-                .WithDisabled(controlsDisabled)
-        ]);
+        var loopLabel = player.RepeatMode switch
+        {
+            TrackRepeatMode.Track => "Loop: Track",
+            TrackRepeatMode.Queue => "Loop: Queue",
+            _ => "Loop: Off"
+        };
 
-        container.WithActionRow(row1);
+        // --- Single Control Row: Stop | Prev | Pause/Resume | Skip | Overflow ---
+        var controlRow = new ActionRowBuilder()
+            .WithButton(null, $"{NpCustomIdPrefix}:{guildId}:stop", ButtonStyle.Danger,
+                Emoji.Parse("⏹️"), disabled: controlsDisabled)
+            .WithButton(null, $"{NpCustomIdPrefix}:{guildId}:prev_restart", ButtonStyle.Primary,
+                Emoji.Parse("⏮️"), disabled: controlsDisabled)
+            .WithButton(null, $"{NpCustomIdPrefix}:{guildId}:pause_resume",
+                player.State == PlayerState.Paused ? ButtonStyle.Success : ButtonStyle.Primary,
+                player.State == PlayerState.Paused ? Emoji.Parse("▶️") : Emoji.Parse("⏸️"),
+                disabled: controlsDisabled)
+            .WithButton(null, $"{NpCustomIdPrefix}:{guildId}:skip", ButtonStyle.Primary,
+                Emoji.Parse("⏭️"), disabled: controlsDisabled)
+            .WithOverflowMenu(menu =>
+            {
+                menu.WithGroup(group => group
+                    .WithLabel("Controls")
+                    .WithMenuActionItem(loopLabel, $"{NpCustomIdPrefix}:{guildId}:loop",
+                        emote: loopEmoji, isDisabled: controlsDisabled)
+                    .WithMenuActionItem("Volume Down (-10%)", $"{NpCustomIdPrefix}:{guildId}:vol_down",
+                        emote: Emoji.Parse("🔉"), isDisabled: controlsDisabled || currentVolumePercent <= 0)
+                    .WithMenuActionItem("Volume Up (+10%)", $"{NpCustomIdPrefix}:{guildId}:vol_up",
+                        emote: Emoji.Parse("🔊"),
+                        isDisabled: controlsDisabled || currentVolumePercent >= maxVolumePercent)
+                    .WithMenuActionItem("Save to Playlist", $"{NpCustomIdPrefix}:{guildId}:add_to_playlist",
+                        emote: Emoji.Parse("💟"), isDisabled: controlsDisabled));
 
-        // --- Row 2: Vol - | Save | Vol + ---
-        var row2 = new ActionRowBuilder().WithComponents([
-            new ButtonBuilder("Vol -", $"{NpCustomIdPrefix}:{guildId}:vol_down", ButtonStyle.Secondary)
-                .WithEmote(Emoji.Parse("🔉"))
-                .WithDisabled(controlsDisabled || currentVolumePercent <= 0),
-            new ButtonBuilder("Save", $"{NpCustomIdPrefix}:{guildId}:add_to_playlist", ButtonStyle.Success)
-                .WithEmote(Emoji.Parse("💟"))
-                .WithDisabled(controlsDisabled),
-            new ButtonBuilder("Vol +", $"{NpCustomIdPrefix}:{guildId}:vol_up", ButtonStyle.Secondary)
-                .WithEmote(Emoji.Parse("🔊"))
-                .WithDisabled(controlsDisabled || currentVolumePercent >= maxVolumePercent)
-        ]);
+                menu.WithGroup(group =>
+                {
+                    group.WithLabel("Track");
+                    group.WithMenuActionItem("View Queue", $"{NpCustomIdPrefix}:{guildId}:view_queue",
+                        emote: Emoji.Parse("📜"), isDisabled: controlsDisabled && queue.IsEmpty);
+                    if (currentTrack?.Uri is { IsAbsoluteUri: true } trackUri &&
+                        (trackUri.Scheme == Uri.UriSchemeHttp || trackUri.Scheme == Uri.UriSchemeHttps))
+                    {
+                        var url = trackUri.AbsoluteUri;
+                        if (url.Length <= 512)
+                            group.WithMenuActionItem(MenuActionItemBuilder.CreateLinkItem(
+                                "Open Source", url, Emoji.Parse("🔗")));
+                    }
+                });
+            });
 
-        container.WithActionRow(row2);
+        container.WithActionRow(controlRow);
+
+        // --- Optional Collapsed Queue Preview ---
+        if (!queue.IsEmpty)
+        {
+            var previewBuilder = new StringBuilder();
+            var queueCount = queue.Count;
+            var previewCount = Math.Min(UpNextPreviewCount, queueCount);
+            string? firstTrackTitle = null;
+            for (var i = 0; i < previewCount; i++)
+            {
+                ITrackQueueItem item;
+                try
+                {
+                    item = queue[i];
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    break;
+                }
+
+                var track = item.Track;
+                if (track is null) continue;
+                firstTrackTitle ??= track.Title;
+                previewBuilder.AppendLine(
+                    $"**{i + 1}.** {track.Title.Truncate(60).AsMarkdownLink(track.Uri?.ToString())} `{track.Duration.FormatPlayerTime()}`");
+            }
+
+            if (queueCount > previewCount)
+                previewBuilder.Append($"*...and {queueCount - previewCount} more track(s).*");
+
+            if (previewBuilder.Length > 0)
+                container.WithCollapsible(collapsible => collapsible.AddItem(
+                    $"Up Next ({queueCount})",
+                    [new TextDisplayBuilder(previewBuilder.ToString().TrimEnd())],
+                    firstTrackTitle?.Truncate(100),
+                    false));
+        }
 
         // --- Footer Text ---
         var footerText = new StringBuilder();
-        if (!queue.IsEmpty)
-        {
-            var nextTrack = queue[0].Track;
-            if (nextTrack != null)
-                footerText.Append($"Next: {nextTrack.Title.Truncate(40)} | {queue.Count} in queue");
-            else
-                footerText.Append($"{queue.Count} songs in queue");
-        }
-        else
-        {
-            footerText.Append("Queue is empty");
-        }
+        footerText.Append(queue.IsEmpty ? "Queue is empty" : $"{queue.Count} in queue");
 
         switch (player.RepeatMode)
         {
@@ -278,7 +322,7 @@ public static class MusicUiFactory
             .WithIsDivider(false));
         container.WithTextDisplay(new TextDisplayBuilder(footerText.ToString()));
 
-        return new ComponentBuilderV2(container).Build();
+        return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
     public static MessageComponent BuildAddToPlaylistMenu(List<PlaylistSummary> playlists, string songTitle)
@@ -312,7 +356,7 @@ public static class MusicUiFactory
             .WithButton("Create New Playlist", "np:playlist:create", ButtonStyle.Secondary, new Emoji("➕"))
         );
 
-        return new ComponentBuilderV2(container).Build();
+        return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
     public static MessageComponent BuildAddToPlaylistSuccess(string songTitle, string playlistName)
@@ -322,7 +366,7 @@ public static class MusicUiFactory
             .WithTextDisplay(
                 new TextDisplayBuilder(
                     $"✅ Added **{songTitle.Truncate(50)}** to **{playlistName}**!"));
-        return new ComponentBuilderV2(container).Build();
+        return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
     public static MessageComponent BuildLyricsPage(GeniusSong song, List<string> lyricsChunks,
@@ -351,7 +395,8 @@ public static class MusicUiFactory
                 .AddComponent(new TextDisplayBuilder(subHeaderText))
                 .WithAccessory(new ThumbnailBuilder
                 {
-                    Media = new UnfurledMediaItemProperties { Url = song.SongArtImageThumbnailUrl }
+                    Media = new UnfurledMediaItemProperties { Url = song.SongArtImageThumbnailUrl },
+                    Size = ThumbnailSize.Small
                 }));
         else
             container
@@ -390,7 +435,7 @@ public static class MusicUiFactory
         if (buttons.Count > 0)
             container.WithActionRow(new ActionRowBuilder().WithComponents(buttons));
 
-        return new ComponentBuilderV2(container).Build();
+        return new ComponentBuilderV2().WithContainer(container).Build();
     }
 
     public static MessageComponent BuildWrappedComponents(
@@ -411,7 +456,11 @@ public static class MusicUiFactory
             container.WithSection(new SectionBuilder()
                 .AddComponent(new TextDisplayBuilder($"# {title}"))
                 .AddComponent(new TextDisplayBuilder($"**Top Songs** • {totalItems} Total"))
-                .WithAccessory(new ThumbnailBuilder { Media = new UnfurledMediaItemProperties { Url = iconUrl } }));
+                .WithAccessory(new ThumbnailBuilder
+                {
+                    Media = new UnfurledMediaItemProperties { Url = iconUrl },
+                    Size = ThumbnailSize.Small
+                }));
         else
             container
                 .WithTextDisplay(new TextDisplayBuilder($"# {title}"))
@@ -422,40 +471,75 @@ public static class MusicUiFactory
         if (totalItems == 0)
         {
             container.WithTextDisplay(new TextDisplayBuilder("No play history found."));
-            return new ComponentBuilderV2(container).Build();
+            return new ComponentBuilderV2().WithContainer(container).Build();
         }
 
+        var pageStartIndex = (currentPage - 1) * WrappedItemsPerPage;
         var tracksOnPage = allTracks
-            .Skip((currentPage - 1) * WrappedItemsPerPage)
+            .Skip(pageStartIndex)
             .Take(WrappedItemsPerPage)
             .ToList();
 
-        foreach (var trackSection in tracksOnPage.Select((item, i) =>
-                 {
-                     var rank = (currentPage - 1) * WrappedItemsPerPage + i + 1;
-                     var duration = TimeSpan.FromSeconds(item.Track.Duration).FormatPlayerTime();
+        var expandedCount = Math.Min(WrappedExpandedCount, tracksOnPage.Count);
+        for (var i = 0; i < expandedCount; i++)
+        {
+            var item = tracksOnPage[i];
+            var rank = pageStartIndex + i + 1;
+            var duration = TimeSpan.FromSeconds(item.Track.Duration).FormatPlayerTime();
 
-                     var section = new SectionBuilder()
-                         .AddComponent(new TextDisplayBuilder(
-                             $"**#{rank}** {item.Track.Title.Truncate(80).AsMarkdownLink(item.Track.Uri)}"))
-                         .AddComponent(new TextDisplayBuilder(
-                             $"**Artist:** {item.Track.Artist?.Truncate(50) ?? "Unknown"}"))
-                         .AddComponent(new TextDisplayBuilder($"**Plays:** {item.Count} • **Duration:** {duration}"));
+            var section = new SectionBuilder()
+                .AddComponent(new TextDisplayBuilder(
+                    $"**#{rank}** {item.Track.Title.Truncate(80).AsMarkdownLink(item.Track.Uri)}"))
+                .AddComponent(new TextDisplayBuilder(
+                    $"**Artist:** {item.Track.Artist?.Truncate(50) ?? "Unknown"}"))
+                .AddComponent(new TextDisplayBuilder($"**Plays:** {item.Count} • **Duration:** {duration}"));
 
-                     if (!string.IsNullOrEmpty(item.Track.ThumbnailUrl))
-                         section.WithAccessory(new ThumbnailBuilder
-                             { Media = new UnfurledMediaItemProperties { Url = item.Track.ThumbnailUrl } });
-
-                     return section;
-                 }))
-            if (trackSection.Accessory != null)
-                container.WithSection(trackSection);
+            if (!string.IsNullOrEmpty(item.Track.ThumbnailUrl))
+            {
+                section.WithAccessory(new ThumbnailBuilder
+                {
+                    Media = new UnfurledMediaItemProperties { Url = item.Track.ThumbnailUrl },
+                    Size = ThumbnailSize.Medium
+                });
+                container.WithSection(section);
+            }
             else
-                foreach (var component in trackSection.Components)
+            {
+                foreach (var component in section.Components)
                     if (component is TextDisplayBuilder textBuilder)
                         container.WithTextDisplay(textBuilder);
+            }
+        }
 
-        container.WithSeparator();
+        if (tracksOnPage.Count > expandedCount)
+        {
+            var restBuilder = new StringBuilder();
+            for (var i = expandedCount; i < tracksOnPage.Count; i++)
+            {
+                var item = tracksOnPage[i];
+                var rank = pageStartIndex + i + 1;
+                var duration = TimeSpan.FromSeconds(item.Track.Duration).FormatPlayerTime();
+                restBuilder.AppendLine(
+                    $"**#{rank}** {item.Track.Title.Truncate(70).AsMarkdownLink(item.Track.Uri)} — {item.Track.Artist?.Truncate(40) ?? "Unknown"} • {item.Count} plays (`{duration}`)");
+            }
+
+            var firstRank = pageStartIndex + expandedCount + 1;
+            var lastRank = pageStartIndex + tracksOnPage.Count;
+            var rangeLabel = firstRank == lastRank
+                ? $"Track #{firstRank}"
+                : $"More Tracks (#{firstRank}–#{lastRank})";
+
+            container.WithCollapsible(collapsible => collapsible.AddItem(
+                rangeLabel,
+                [new TextDisplayBuilder(restBuilder.ToString().TrimEnd())],
+                $"{tracksOnPage.Count - expandedCount} more track(s)",
+                false));
+        }
+        else
+        {
+            container.WithSeparator();
+        }
+
         container.WithTextDisplay(
             new TextDisplayBuilder($"Page {currentPage}/{totalPages} • {DateTime.UtcNow.GetLongDateTime()}"));
 
@@ -469,6 +553,6 @@ public static class MusicUiFactory
                     .WithDisabled(currentPage >= totalPages)
             ]));
 
-        return new ComponentBuilderV2(container).Build();
+        return new ComponentBuilderV2().WithContainer(container).Build();
     }
 }

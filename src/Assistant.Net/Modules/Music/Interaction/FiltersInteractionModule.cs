@@ -27,8 +27,8 @@ public class FiltersInteractionModule(MusicService musicService, ILogger<Filters
         await FollowupAsync(components: components, flags: MessageFlags.ComponentsV2).ConfigureAwait(false);
     }
 
-    [ComponentInteraction(FilterUiBuilder.NavMenuId + ":*", true)]
-    public async Task HandleNavigationAsync(ulong requesterId, string[] selections)
+    [ComponentInteraction(FilterUiBuilder.NavMenuId + ":*:*", true)]
+    public async Task HandleNavigationAsync(string selectedView, ulong requesterId)
     {
         if (Context.User.Id != requesterId)
         {
@@ -36,13 +36,36 @@ public class FiltersInteractionModule(MusicService musicService, ILogger<Filters
             return;
         }
 
-        var selectedView = selections.FirstOrDefault() ?? "view_eq";
         await DeferAsync().ConfigureAwait(false);
 
         var (player, isError) = await GetPlayerForFilterCommandAsync().ConfigureAwait(false);
         if (isError || player is null) return;
 
         var components = FilterUiBuilder.BuildFilterUi(player, requesterId, selectedView);
+        await ModifyOriginalResponseAsync(props =>
+        {
+            props.Components = components;
+            props.Flags = MessageFlags.ComponentsV2;
+        }).ConfigureAwait(false);
+    }
+
+    [ComponentInteraction(FilterUiBuilder.ResetAllId + ":*:*", true)]
+    public async Task HandleResetAllAsync(string currentView, ulong requesterId)
+    {
+        if (Context.User.Id != requesterId)
+        {
+            await RespondAsync("This interaction is not for you.", ephemeral: true).ConfigureAwait(false);
+            return;
+        }
+
+        await DeferAsync().ConfigureAwait(false);
+        var (player, isError) = await GetPlayerForFilterCommandAsync().ConfigureAwait(false);
+        if (isError || player is null) return;
+
+        player.Filters.Clear();
+        await player.Filters.CommitAsync().ConfigureAwait(false);
+
+        var components = FilterUiBuilder.BuildFilterUi(player, requesterId, currentView);
         await ModifyOriginalResponseAsync(props =>
         {
             props.Components = components;

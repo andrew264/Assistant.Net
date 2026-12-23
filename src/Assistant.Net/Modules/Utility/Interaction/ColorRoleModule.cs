@@ -66,7 +66,8 @@ public class ColorRoleModule(IOptions<DiscordOptions> options, ILogger<ColorRole
                     {
                         Url = Context.Client.CurrentUser.GetDisplayAvatarUrl() ??
                               Context.Client.CurrentUser.GetDefaultAvatarUrl()
-                    }
+                    },
+                    Size = ThumbnailSize.Small
                 });
             })
             .WithSeparator();

@@ -149,7 +149,7 @@ public static class PlaylistUiFactory
                 disabled: currentPage == totalPages)
         );
 
-        // Primary Actions
+        // Primary Actions + Overflow Management Menu
         container.WithActionRow(new ActionRowBuilder()
             .WithButton("Play", $"{DashActionPrefix}:{requesterId}:{playlistId}:play", ButtonStyle.Success,
                 new Emoji("▶️"))
@@ -157,19 +157,19 @@ public static class PlaylistUiFactory
                 new Emoji("🔀"))
             .WithButton("Add Song", $"{DashActionPrefix}:{requesterId}:{playlistId}:add", ButtonStyle.Primary,
                 new Emoji("➕"))
-        );
-
-        // Management Actions
-        container.WithActionRow(new ActionRowBuilder()
-            .WithButton("Rename", $"{DashActionPrefix}:{requesterId}:{playlistId}:rename", ButtonStyle.Secondary,
-                new Emoji("✏️"))
-            .WithButton("Remove Songs", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_remove",
-                ButtonStyle.Secondary,
-                new Emoji("🗑️"))
-            .WithButton("Share", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_share", ButtonStyle.Secondary,
-                new Emoji("📤"))
-            .WithButton("Delete", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_delete", ButtonStyle.Danger,
-                new Emoji("✖️"))
+            .WithOverflowMenu(menu => menu
+                .WithGroup(group => group
+                    .WithLabel("Manage")
+                    .WithMenuActionItem("Rename", $"{DashActionPrefix}:{requesterId}:{playlistId}:rename",
+                        emote: new Emoji("✏️"))
+                    .WithMenuActionItem("Remove Songs", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_remove",
+                        emote: new Emoji("🗑️"))
+                    .WithMenuActionItem("Share", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_share",
+                        emote: new Emoji("📤")))
+                .WithGroup(group => group
+                    .WithLabel("Danger Zone")
+                    .WithMenuActionItem("Delete", $"{DashActionPrefix}:{requesterId}:{playlistId}:mode_delete",
+                        MenuActionItemStyle.Danger, emote: new Emoji("✖️"))))
         );
 
         // Back Button
